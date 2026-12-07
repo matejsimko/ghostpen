@@ -9,7 +9,7 @@ const STATUS: Record<Status, string> = {
   loading: '⏳ Waking up the ghost…',
   'no-camera': '📷 No camera',
   'no-hand': '👋 Show me a hand',
-  hover: '🤏 Pinch to draw',
+  hover: '✍️ Hold it like a pen',
   drawing: '✍️ Drawing',
   erasing: '🧽 Wiping',
   grab: '🙌 Zoom & pan',
@@ -201,9 +201,9 @@ function Toast() {
 
 function HelpPanel() {
   const rows: [string, string][] = [
-    ['🤏 Pinch', 'Draw. Pinch over a button to press it'],
+    ['✍️ Pen grip', 'Thumb + index + middle fingertips together, like holding a pen. Draws; over a button it presses it'],
     ['🖐️ Open palm', 'Sponge eraser: wipe like a whiteboard'],
-    ['🙌 Pinch with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
+    ['🙌 Pen grip with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
     ['✌️ Hold peace sign', 'Fly back to 1× zoom'],
     ['🤟 Hold rock on', 'Rainbow ink'],
     ['Mouse / pen', 'Draw. Space+drag or middle-drag pans, ⌘/ctrl+scroll zooms'],
@@ -231,7 +231,17 @@ function SettingsPanel() {
     <aside className="panel" aria-label="Settings">
       <h2>Tune the ghost</h2>
       <Range label="Smoothness" hint="steadier ↔ snappier" value={ui.smoothness} onChange={(v) => set({ smoothness: v })} />
-      <Range label="Pinch sensitivity" hint="tight ↔ loose pinch" value={ui.sensitivity} onChange={(v) => set({ sensitivity: v })} />
+      <div className="field">
+        <span>Pen grip</span>
+        <div className="seg" role="radiogroup">
+          {([3, 2] as const).map((g) => (
+            <button key={g} role="radio" aria-checked={ui.grip === g} className={ui.grip === g ? 'on' : ''} onClick={() => set({ grip: g })}>
+              {g === 3 ? '✍️ 3 fingers (pen)' : '🤏 2 fingers (pinch)'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Range label="Grip sensitivity" hint="tight ↔ loose" value={ui.sensitivity} onChange={(v) => set({ sensitivity: v })} />
       <Range label="Camera" hint="hidden ↔ visible" value={ui.cameraOpacity} onChange={(v) => set({ cameraOpacity: v })} />
       {ui.cameras.length > 1 && (
         <label className="field">
@@ -251,7 +261,7 @@ function SettingsPanel() {
       </label>
       <label className="check">
         <input type="checkbox" checked={ui.debug} onChange={(e) => set({ debug: e.target.checked })} />
-        Nerd stats (fps, pinch ratio)
+        Nerd stats (fps, grip ratio, fingers)
       </label>
     </aside>
   );

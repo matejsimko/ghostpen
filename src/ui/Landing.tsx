@@ -2,8 +2,8 @@ import { set } from '../store';
 import { Ghost } from './Ghost';
 
 const MOVES = [
-  { emoji: '🤏', title: 'Pinch to draw', text: 'Touch thumb to index finger. Let go to lift the pen.' },
-  { emoji: '🙌', title: 'Two hands to zoom', text: 'Pinch with both hands and pull apart, like stretching taffy.' },
+  { emoji: '✍️', title: 'Hold an invisible pen', text: 'Bring thumb, index and middle fingertips together and write. Open them to lift the pen.' },
+  { emoji: '🙌', title: 'Two hands to zoom', text: 'Pen grip with both hands and pull apart, like stretching taffy.' },
   { emoji: '🖐️', title: 'Open palm = sponge', text: 'Show your whole palm and wipe, like a whiteboard.' },
   { emoji: '✌️', title: 'Peace = fly home', text: 'Hold ✌️ to zoom back to where you started.' },
   { emoji: '🤟', title: 'Rock on = rainbow', text: 'Because why not.' },
@@ -33,7 +33,7 @@ export function Landing() {
           Draw in <em>thin&nbsp;air.</em>
         </h1>
         <p className="lede">
-          Pinch your fingers and your webcam becomes a pen. Neon ink, mirror mandalas, and doodles that lift off into
+          Hold an invisible pen and your webcam does the rest. Neon ink, mirror mandalas, and doodles that lift off into
           3D. No app, no account, no stylus.
         </p>
         <div className="cta">

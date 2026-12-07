@@ -13,8 +13,9 @@ export class Holo {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
   private art = new THREE.Group();
-  private rotX = 0.2;
-  private rotY = -0.5;
+  /** free trackball orientation: no Euler angles, so no gimbal lock and no clamp; any side can face you */
+  private orient = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, -0.5, 0));
+  /** angular velocity around the screen's X and Y axes (rad/s), for momentum */
   private velX = 0;
   private velY = 0;
   private dragging = false;
@@ -135,13 +136,19 @@ export class Holo {
     const now = performance.now();
     const dt = Math.max((now - this.lastDrag) / 1000, 1 / 120);
     this.lastDrag = now;
-    const ry = dx * 0.008;
     const rx = dy * 0.008;
-    this.rotY += ry;
-    this.rotX = Math.min(Math.max(this.rotX + rx, -1.2), 1.2);
+    const ry = dx * 0.008;
+    this.spin(rx, ry);
     // smoothed angular velocity, handed to the momentum spin on release
     this.velY += (ry / dt - this.velY) * 0.5;
     this.velX += (rx / dt - this.velX) * 0.5;
+  }
+
+  /** Rotate around the *screen* axes (world X/Y, camera looks down -Z): drag up always tips the top away from you. */
+  private spin(rx: number, ry: number) {
+    if (rx) this.orient.premultiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, rx));
+    if (ry) this.orient.premultiply(new THREE.Quaternion().setFromAxisAngle(Y_AXIS, ry));
+    this.orient.normalize();
   }
 
   release() {
@@ -154,14 +161,13 @@ export class Holo {
   render(dt: number) {
     this.time += dt;
     if (!this.dragging) {
-      this.rotY += this.velY * dt;
-      this.rotX = Math.min(Math.max(this.rotX + this.velX * dt, -1.2), 1.2);
+      this.spin(this.velX * dt, this.velY * dt);
       const decay = Math.pow(0.08, dt);
       this.velY *= decay;
       this.velX *= decay;
-      if (!this.reducedMotion && performance.now() - this.idleSince > 1500) this.rotY += 0.3 * dt;
+      if (!this.reducedMotion && performance.now() - this.idleSince > 1500) this.spin(0, 0.3 * dt);
     }
-    this.art.rotation.set(this.rotX, this.rotY, 0);
+    this.art.quaternion.copy(this.orient);
     const bob = this.reducedMotion ? 0 : Math.sin(this.time * 1.4) * 0.06;
     this.art.position.y = 0.25 + bob;
     this.art.scale.setScalar(this.scale);
@@ -181,6 +187,9 @@ export class Holo {
     this.renderer.dispose();
   }
 }
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function paintRainbow(g: THREE.TubeGeometry, segs: number, radial: number) {
   const colors = new Float32Array(g.attributes.position.count * 3);

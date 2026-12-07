@@ -16,6 +16,50 @@ export function pinchRatio(world: Vec3[]): number {
   return dist3(world[4], world[8]) / Math.max(dist3(world[0], world[5]), 1e-6);
 }
 
+export type Grip = 2 | 3;
+
+/** Fingertips that form the pen grip: thumb + index, or the tripod thumb + index + middle. */
+export const gripTips = (grip: Grip) => (grip === 3 ? [4, 8, 12] : [4, 8]);
+
+/**
+ * How "closed" the pen grip is: the widest gap between any two gripping
+ * fingertips, divided by palm size. With the tripod grip all three tips must
+ * come together, so a casual two-finger pinch no longer draws.
+ */
+export function gripRatio(world: Vec3[], grip: Grip): number {
+  const tips = gripTips(grip);
+  let widest = 0;
+  for (let i = 0; i < tips.length; i++)
+    for (let j = i + 1; j < tips.length; j++) widest = Math.max(widest, dist3(world[tips[i]], world[tips[j]]));
+  return widest / Math.max(dist3(world[0], world[5]), 1e-6);
+}
+
+/** [MCP, PIP, DIP, TIP] for index, middle, ring, pinky */
+const FINGERS = [
+  [5, 6, 7, 8],
+  [9, 10, 11, 12],
+  [13, 14, 15, 16],
+  [17, 18, 19, 20],
+];
+
+/**
+ * Count of straight (extended) fingers, thumb excluded. Purely geometric on
+ * world landmarks: a finger is straight when its three bones point the same
+ * way. Robust to hand rotation and motion blur, unlike a learned "Open_Palm" label.
+ */
+export function extendedFingers(world: Vec3[]): number {
+  let n = 0;
+  for (const f of FINGERS) {
+    const a = world[f[0]], b = world[f[1]], c = world[f[2]], d = world[f[3]];
+    const u = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const v = { x: d.x - b.x, y: d.y - b.y, z: d.z - b.z };
+    const w = { x: c.x - b.x, y: c.y - b.y, z: c.z - b.z };
+    const cos = (p: Vec3, q: Vec3) => (p.x * q.x + p.y * q.y + p.z * q.z) / (Math.hypot(p.x, p.y, p.z) * Math.hypot(q.x, q.y, q.z) || 1);
+    if (cos(u, v) > 0.75 && cos(u, w) > 0.75) n++;
+  }
+  return n;
+}
+
 export interface PinchThresholds {
   engage: number;
   release: number;
@@ -24,8 +68,9 @@ export interface PinchThresholds {
 }
 
 /** Sensitivity slider (0..1) → thresholds. Higher = engages with a looser pinch. */
-export function sensitivityToThresholds(s: number): PinchThresholds {
-  const engage = 0.18 + 0.17 * Math.min(Math.max(s, 0), 1);
+export function sensitivityToThresholds(s: number, grip: Grip = 2): PinchThresholds {
+  // tripod tips can't all touch like two fingertips can: allow a slightly wider gap
+  const engage = 0.18 + 0.17 * Math.min(Math.max(s, 0), 1) + (grip === 3 ? 0.07 : 0);
   return { engage, release: engage + 0.14, releaseFrames: 2 };
 }
 

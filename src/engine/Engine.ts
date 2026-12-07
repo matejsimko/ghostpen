@@ -2,7 +2,7 @@ import { GestureRecognizer } from '@mediapipe/tasks-vision';
 import { get, set, toast, type Status } from '../store';
 import { coverRect, grabView, landmarkToScreen, screenToWorld, type View } from './geometry';
 import { OneEuro2D, smoothnessToCutoff } from './oneEuro';
-import { PinchDetector, pinchRatio, sensitivityToThresholds, trimReleaseTail } from './pinch';
+import { PinchDetector, extendedFingers, gripRatio, gripTips, sensitivityToThresholds, trimReleaseTail, type PinchThresholds, type Vec3 } from './pinch';
 import { Doc, drawStroke, replayAt, type Pt, type Stroke } from './strokes';
 import { createRecognizer, openCamera, runOnFrames, type TrackResult } from './tracker';
 import type { Holo } from './holo';
@@ -25,7 +25,7 @@ interface Hand {
   pulseAt: number;
   hoverEl: HTMLElement | null;
   /** open-palm sponge eraser: frames with/without an open palm, smoothed palm center + radius */
-  palm: { on: number; off: number; erasing: boolean; filter: OneEuro2D; pos: XY; r: number };
+  palm: { openAt: number; closedAt: number; fingers: number; erasing: boolean; filter: OneEuro2D; pos: XY; r: number };
   /** when the last pinch ended: relaxing the hand after a stroke must not start the sponge */
   pinchUpAt: number;
 }
@@ -173,7 +173,8 @@ export class Engine {
     const rect = coverRect(v.videoWidth, v.videoHeight, this.W, this.H);
     const s = get();
     const cutoff = smoothnessToCutoff(s.smoothness);
-    const th = sensitivityToThresholds(s.sensitivity);
+    const th = sensitivityToThresholds(s.sensitivity, s.grip);
+    const tips = gripTips(s.grip);
 
     const seen = new Set<Hand>();
     r.landmarks.forEach((lm, i) => {
@@ -184,10 +185,15 @@ export class Engine {
       h.lastSeen = now;
       h.filter.setParams(cutoff, 0.012);
       h.pinch.th = th;
-      const mx = (pts[4][0] + pts[8][0]) / 2;
-      const my = (pts[4][1] + pts[8][1]) / 2;
+      // pen point = centroid of the gripping fingertips (averaging 3 tips also cancels some noise)
+      let mx = 0;
+      let my = 0;
+      for (const t of tips) {
+        mx += pts[t][0] / tips.length;
+        my += pts[t][1] / tips.length;
+      }
       h.pos = h.filter.filter(mx, my, now / 1000);
-      h.ratio = pinchRatio(r.worldLandmarks[i]);
+      h.ratio = gripRatio(r.worldLandmarks[i], s.grip);
       const g = r.gestures[i]?.[0];
       h.gesture = g ? { name: g.categoryName, score: g.score } : null;
 
@@ -196,7 +202,7 @@ export class Engine {
       else if (ev === 'up') this.pinchUp(h);
       else if (h.pinch.pinched) this.pinchMove(h, now);
       if (!h.pinch.pinched) this.updateHold(h, now);
-      this.updatePalm(h, now, cutoff);
+      this.updatePalm(h, now, cutoff, r.worldLandmarks[i], th);
     });
 
     // hands that vanished: release after a short grace period (tracking blips)
@@ -238,7 +244,7 @@ export class Engine {
       consumed: false,
       pulseAt: 0,
       hoverEl: null,
-      palm: { on: 0, off: 0, erasing: false, filter: new OneEuro2D(), pos: wrist, r: 0 },
+      palm: { openAt: 0, closedAt: 0, fingers: 0, erasing: false, filter: new OneEuro2D(), pos: wrist, r: 0 },
       pinchUpAt: 0,
     };
     this.hands.push(h);
@@ -311,7 +317,7 @@ export class Engine {
       this.layerDirty = true;
     }
     if (this.penHand === h) {
-      this.commitStroke(sensitivityToThresholds(get().sensitivity).engage);
+      this.commitStroke(sensitivityToThresholds(get().sensitivity, get().grip).engage);
       this.penHand = null;
     }
     if (this.holoDrag?.hand === h) {
@@ -332,16 +338,24 @@ export class Engine {
     this.setView(grabView(g.view0, g.a0, g.b0, g.a.pos, g.b.pos));
   }
 
-  /** Whole open palm = whiteboard sponge. Needs a few steady frames so a passing hand doesn't wipe. */
-  private updatePalm(h: Hand, now: number, cutoff: number) {
+  /**
+   * Whole open palm = whiteboard sponge.
+   * Primary signal is geometric (4 straight fingers on 3D landmarks): it survives
+   * motion blur and wrist rotation where the learned "Open_Palm" label flickers.
+   * Time-based hysteresis: starts after 90 ms open, survives 160 ms dropouts, so a
+   * fast wipe doesn't stutter into many small erase strokes.
+   */
+  private updatePalm(h: Hand, now: number, cutoff: number, world: Vec3[], th: PinchThresholds) {
     const p = h.palm;
-    const open = !h.pinch.pinched && h.gesture?.name === 'Open_Palm' && h.gesture.score > 0.6;
+    p.fingers = extendedFingers(world);
+    const label = h.gesture?.name === 'Open_Palm' && h.gesture.score > 0.5;
+    const open = !h.pinch.pinched && h.ratio > th.release && (p.fingers === 4 || (p.fingers === 3 && label));
     if (open) {
-      p.on++;
-      p.off = 0;
+      p.closedAt = 0;
+      p.openAt ||= now;
     } else {
-      p.off++;
-      p.on = 0;
+      p.openAt = 0;
+      p.closedAt ||= now;
     }
     let cx = 0;
     let cy = 0;
@@ -349,18 +363,21 @@ export class Engine {
       cx += h.pts[i][0] / PALM_IDX.length;
       cy += h.pts[i][1] / PALM_IDX.length;
     }
-    p.filter.setParams(cutoff, 0.012);
+    // a sponge should follow fast wipes: much lighter smoothing than the pen
+    p.filter.setParams(cutoff * 2.5, 0.03);
     p.pos = p.filter.filter(cx, cy, now / 1000);
     p.r = Math.hypot(h.pts[5][0] - h.pts[17][0], h.pts[5][1] - h.pts[17][1]) * 0.8;
 
-    if (!p.erasing && p.on >= 6 && now - h.pinchUpAt > 500 && !this.stroke && !this.grab && !get().holo) {
-      p.erasing = true;
-      this.eraseHand = h;
-      if (get().replaying) this.stopReplay();
-      this.beginStroke(p.pos, now, 0.5, false, undefined, { brush: 'eraser', size: (p.r * 2) / this.view.scale, symmetry: 0, rainbow: false });
-    } else if (p.erasing && p.off >= 3) {
+    if (!p.erasing) {
+      if (p.openAt && now - p.openAt >= 90 && now - h.pinchUpAt > 350 && !this.stroke && !this.grab && !get().holo) {
+        p.erasing = true;
+        this.eraseHand = h;
+        if (get().replaying) this.stopReplay();
+        this.beginStroke(p.pos, now, 0.5, false, undefined, { brush: 'eraser', size: (p.r * 2) / this.view.scale, symmetry: 0, rainbow: false });
+      }
+    } else if (p.closedAt && now - p.closedAt >= 160) {
       this.endPalm(h);
-    } else if (p.erasing && this.stroke) {
+    } else if (this.stroke) {
       this.addPoint(p.pos, now, 0.5);
     }
   }
@@ -739,7 +756,7 @@ export class Engine {
   private drawHands(now: number) {
     const ctx = this.ctx;
     const s = get();
-    const th = sensitivityToThresholds(s.sensitivity);
+    const th = sensitivityToThresholds(s.sensitivity, s.grip);
     for (const h of this.hands) {
       if (h.pts.length < 21) continue;
       if (s.showSkeleton) {
@@ -845,12 +862,12 @@ export class Engine {
     const lines = [
       `render ${this.fps.toFixed(0)} fps`,
       `detect ${this.detectMs.toFixed(1)} ms`,
-      ...this.hands.map((h, i) => `hand ${i}: pinch ${h.ratio.toFixed(2)} ${h.pinch.pinched ? '●' : '○'} ${h.gesture?.name ?? ''}`),
+      ...this.hands.map((h, i) => `hand ${i}: grip ${h.ratio.toFixed(2)} ${h.pinch.pinched ? '●' : '○'} fingers ${h.palm.fingers} ${h.gesture?.name ?? ''}`),
       `zoom ${this.view.scale.toFixed(2)}×  strokes ${this.doc.strokes.length}`,
     ];
     ctx.font = '12px ui-monospace, monospace';
     ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(12, this.H - 24 - lines.length * 16, 260, lines.length * 16 + 12);
+    ctx.fillRect(12, this.H - 24 - lines.length * 16, 360, lines.length * 16 + 12);
     ctx.fillStyle = '#7cf7d4';
     lines.forEach((l, i) => ctx.fillText(l, 20, this.H - 16 - (lines.length - 1 - i) * 16));
   }

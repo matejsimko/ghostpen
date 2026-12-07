@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { Grip } from './engine/pinch';
 
 export type Brush = 'ink' | 'neon' | 'marker' | 'eraser';
 export type Symmetry = 0 | 2 | 4 | 6 | 8;
@@ -23,6 +24,8 @@ export interface UIState {
   cameraOpacity: number;
   smoothness: number;
   sensitivity: number;
+  /** fingers that must touch to draw: 3 = thumb + index + middle, like holding a pen */
+  grip: Grip;
   showSkeleton: boolean;
   debug: boolean;
   cameras: MediaDeviceInfo[];
@@ -56,6 +59,7 @@ export const useUI = create<UIState>(() => ({
   cameraOpacity: 0.55,
   smoothness: 0.6,
   sensitivity: 0.5,
+  grip: 3,
   showSkeleton: true,
   debug: false,
   cameras: [],

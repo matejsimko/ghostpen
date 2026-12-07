@@ -1,6 +1,6 @@
 # 👻 Ghostpen
 
-**Draw in thin air.** Pinch your fingers in front of your webcam and it becomes a pen: neon ink, mirror mandalas, and doodles that lift off into a spinning 3D hologram.
+**Draw in thin air.** Hold an invisible pen in front of your webcam and it draws: neon ink, mirror mandalas, and doodles that lift off into a spinning 3D hologram.
 
 Hand tracking runs 100% in your browser (MediaPipe, bundled locally). Your camera feed never leaves the tab.
 
@@ -8,9 +8,9 @@ Hand tracking runs 100% in your browser (MediaPipe, bundled locally). Your camer
 
 | Gesture | Does |
 |---|---|
-| 🤏 Pinch (thumb + index) | Draw. Pinch over a button to press it |
-| 🖐️ Open palm | Sponge eraser: wipe like a whiteboard |
-| 🙌 Pinch with both hands | Zoom and pan (in 3D: resize) |
+| ✍️ Pen grip (thumb + index + middle fingertips together) | Draw. Over a button it presses it. A 2-finger pinch mode is in ⚙️ Tune |
+| 🖐️ Open palm (4 straight fingers) | Sponge eraser: wipe like a whiteboard |
+| 🙌 Pen grip with both hands | Zoom and pan (in 3D: resize) |
 | ✌️ Hold peace sign | Fly back to 1× zoom |
 | 🤟 Hold rock on | Rainbow ink |
 
@@ -20,7 +20,8 @@ Mouse, trackpad and Apple Pencil / stylus (with pressure) work too. Press `?` in
 
 ## How the accuracy works
 
-- **Pinch on 3D world landmarks**: thumb-to-index distance divided by palm size, so it does not drift with distance from the camera or hand rotation.
+- **Grip on 3D world landmarks**: the widest gap between the gripping fingertips divided by palm size, so it does not drift with distance from the camera or hand rotation. The pen point is the centroid of the gripping tips.
+- **Geometric palm detection**: the sponge checks that 4 fingers are straight in 3D instead of trusting a learned label, with time-based hysteresis so fast wipes don't stutter.
 - **Hysteresis**: engages instantly, releases only after 2 frames clearly open, so the line does not flicker on and off.
 - **Release-tail trimming**: the frames recorded while your fingers are already opening are dropped, so strokes don't end in a smear.
 - **One Euro filter** on the pen point: steady when slow, low lag when fast.

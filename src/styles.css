@@ -366,6 +366,9 @@ h1 em {
 .field em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0.85rem; margin-left: 0.3rem; }
 .field input[type='range'] { width: 100%; accent-color: var(--mint); }
 .field select { font: inherit; padding: 0.5rem; border-radius: 10px; background: rgba(255,255,255,0.08); color: var(--ink); border: 1px solid var(--glass-edge); }
+.seg { display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 12px; background: rgba(255,255,255,0.06); }
+.seg button { flex: 1; border: 1px solid transparent; background: none; border-radius: 9px; padding: 0.5rem; font-weight: 700; font-size: 0.9rem; color: var(--muted); }
+.seg button.on { background: rgba(124, 247, 212, 0.16); border-color: rgba(124, 247, 212, 0.55); color: var(--ink); }
 .check { display: flex; gap: 0.6rem; align-items: center; margin: 0.6rem 0; font-weight: 600; }
 .check input { accent-color: var(--mint); width: 18px; height: 18px; }
 

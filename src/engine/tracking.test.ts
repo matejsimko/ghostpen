@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OneEuroFilter, smoothnessToCutoff } from './oneEuro';
-import { PinchDetector, pinchRatio, sensitivityToThresholds, trimReleaseTail, type Vec3 } from './pinch';
+import { PinchDetector, extendedFingers, gripRatio, pinchRatio, sensitivityToThresholds, trimReleaseTail, type Vec3 } from './pinch';
 import { coverRect, grabView, landmarkToScreen, screenToWorld } from './geometry';
 
 describe('OneEuroFilter', () => {
@@ -101,5 +101,46 @@ describe('geometry', () => {
     const w2 = screenToWorld(v, 250, 100);
     expect(w2[0]).toBeCloseTo(w[0]);
     expect(w2[1]).toBeCloseTo(w[1]);
+  });
+});
+
+/** Synthetic world-space hand: palm in the XY plane, fingers along +Y; `curl` bends finger bones toward the palm. */
+function synthHand(opts: { curled?: number[]; tipsTogether?: number[] } = {}): Vec3[] {
+  const pts: Vec3[] = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+  const bases = [
+    [5, -0.03],
+    [9, -0.01],
+    [13, 0.01],
+    [17, 0.03],
+  ];
+  bases.forEach(([mcp, x], fi) => {
+    const curled = opts.curled?.includes(fi);
+    pts[mcp] = { x, y: 0.09, z: 0 };
+    for (let k = 1; k <= 3; k++) {
+      pts[mcp + k] = curled
+        ? { x, y: 0.09 + 0.025 * Math.cos((k * Math.PI) / 3), z: -0.025 * Math.sin((k * Math.PI) / 3) * k }
+        : { x, y: 0.09 + 0.025 * k, z: 0 };
+    }
+  });
+  pts[4] = { x: -0.06, y: 0.08, z: 0 };
+  for (const tip of opts.tipsTogether ?? []) pts[tip] = { x: 0, y: 0.12, z: -0.04 };
+  if (opts.tipsTogether?.length) pts[4] = { x: 0.005, y: 0.12, z: -0.04 };
+  return pts;
+}
+
+describe('grip + palm geometry', () => {
+  it('open hand has 4 extended fingers, fist has 0', () => {
+    expect(extendedFingers(synthHand())).toBe(4);
+    expect(extendedFingers(synthHand({ curled: [0, 1, 2, 3] }))).toBe(0);
+    expect(extendedFingers(synthHand({ curled: [2, 3] }))).toBe(2);
+  });
+
+  it('tripod grip needs the middle finger too', () => {
+    const twoFinger = synthHand({ tipsTogether: [8] });
+    const tripod = synthHand({ tipsTogether: [8, 12] });
+    const th3 = sensitivityToThresholds(0.5, 3);
+    expect(gripRatio(twoFinger, 2)).toBeLessThan(th3.engage);
+    expect(gripRatio(twoFinger, 3)).toBeGreaterThan(th3.release); // middle finger away: no ink
+    expect(gripRatio(tripod, 3)).toBeLessThan(th3.engage);
   });
 });
