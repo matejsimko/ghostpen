@@ -338,6 +338,10 @@ h1 em {
   box-shadow: 0 0 12px var(--c);
 }
 
+.dive-info { flex-basis: 100%; display: flex; gap: 0.6rem; align-items: baseline; justify-content: center; min-width: 0; padding: 0.15rem 0.6rem 0; }
+.dive-info + .group { border-left: 0; }
+.dive-info .depth { color: var(--mint); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dive-info .caption { color: var(--muted); font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .holo-dock .hint { color: var(--muted); padding: 0 0.8rem; font-weight: 600; }
 
 .panel {

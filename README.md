@@ -11,17 +11,28 @@ Hand tracking runs 100% in your browser (MediaPipe, bundled locally). Your camer
 | ✍️ Pen grip (thumb + index + middle fingertips together) | Draw. A 2-finger mode is in ⚙️ Tune |
 | 🤏 Pinch (thumb + index) over a button | Press it |
 | 🖐️ Open palm (4 straight fingers) | Sponge eraser: wipe like a whiteboard |
-| 🙌 Pinch with both hands | Zoom and pan (in 3D: resize) |
-| ✌️ Hold peace sign | Fly back to 1× zoom |
+| 🙌 Pinch with both hands | Zoom and pan (in 3D: resize, in ♾️ Dive: pull apart to fall deeper) |
+| ✌️ Hold peace sign | Fly back to 1× zoom (in ♾️ Dive: back to the surface) |
 | 🤟 Hold rock on | Rainbow ink |
 
 Pen size is in screen pixels: zoom in and you draw finer detail, not giant blobs.
 
 Mouse, trackpad and Apple Pencil / stylus (with pressure) work too. Press `?` in the app for all keyboard shortcuts.
 
+## ♾️ Dive
+
+Endless zoom worlds (`D`). Pull both hands apart to fall deeper, push them together to climb back out, grip and drag to look around; with a mouse, scroll and drag. It also drifts in slowly on its own (⏩ Auto).
+
+- 🏛️ **Museum**: a neon gallery whose far doorway opens into the same gallery, 0.4× smaller, forever. Paintings on the walls, rotating marble and bronze statues.
+- 🖼️ **Painting**: every masterpiece has the next one hanging at its most interesting spot (Fuji, an eye, a church tower…). Fall through frame after frame.
+- 🌀 **Droste**: the Escher “Print Gallery” spiral, made from your live camera or a painting.
+- 🌌 **Cosmos**: a fractal nebula that never runs out of detail.
+
+Every world is built so that one level deeper looks exactly like the start, so the zoom never ends and never loses precision. Paintings are public domain (The Met Open Access), statues CC0 (Poly Haven); see [CREDITS.md](CREDITS.md).
+
 ## Sound
 
-Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Hovering buttons plays a glass-harp note pitched by position (sweep the dock = a pentatonic scale); spinning the hologram drives a gyroscope whoosh with a soft click every 30°; zoom steps tick lower as things grow; an almost-silent projector pad breathes while the hologram is open. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
+Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Hovering buttons plays a glass-harp note pitched by position (sweep the dock = a pentatonic scale); spinning the hologram drives a gyroscope whoosh with a soft click every 30°; zoom steps tick lower as things grow; an almost-silent projector pad breathes while the hologram is open; in ♾️ Dive the wind follows your speed and every doorway you pass rings a chime. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
 
 ## How the accuracy works
 

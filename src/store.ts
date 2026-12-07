@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Grip } from './engine/pinch';
+import type { WorldId } from './engine/dive/Dive';
 
 export type Brush = 'ink' | 'neon' | 'marker' | 'eraser';
 export type Symmetry = 0 | 2 | 4 | 6 | 8;
@@ -36,6 +37,13 @@ export interface UIState {
   /** current zoom, or null when at the home view */
   zoom: number | null;
   holo: boolean;
+  /** ∞ Dive: endless zoom worlds */
+  dive: boolean;
+  diveWorld: WorldId;
+  autoDive: boolean;
+  diveDepth: number;
+  diveCaption: string;
+  drosteSource: 'camera' | 'art';
   recording: boolean;
   replaying: boolean;
   zen: boolean;
@@ -71,6 +79,12 @@ export const useUI = create<UIState>(() => ({
 
   zoom: null,
   holo: false,
+  dive: false,
+  diveWorld: 'museum',
+  autoDive: true,
+  diveDepth: 0,
+  diveCaption: '',
+  drosteSource: 'camera',
   recording: false,
   replaying: false,
   zen: false,

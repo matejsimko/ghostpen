@@ -3,6 +3,7 @@ import { Engine, hoverSound } from '../engine/Engine';
 import { applyVolume, sfx, unlockAudio } from '../engine/sfx';
 import { PALETTE, get, set, setBrush, toggleEraser, useUI, type Brush, type Status, type Symmetry } from '../store';
 import { Ghost } from './Ghost';
+import type { WorldId } from '../engine/dive/Dive';
 
 let engine: Engine | null = null;
 
@@ -25,6 +26,13 @@ const BRUSHES: { id: Brush; label: string; icon: string; key: string }[] = [
 ];
 
 const SYMMETRY: Symmetry[] = [0, 2, 4, 6, 8];
+
+const WORLDS: { id: WorldId; icon: string; label: string }[] = [
+  { id: 'museum', icon: '🏛️', label: 'Museum' },
+  { id: 'painting', icon: '🖼️', label: 'Painting' },
+  { id: 'droste', icon: '🌀', label: 'Droste' },
+  { id: 'fractal', icon: '🌌', label: 'Cosmos' },
+];
 
 function Btn(props: { onClick: () => void; title: string; active?: boolean; disabled?: boolean; children: ReactNode; className?: string }) {
   return (
@@ -98,15 +106,18 @@ export function Studio() {
           <Ghost size={26} /> Ghostpen
         </button>
         <div className={`chip status status-${ui.status}`} role="status">
-          {STATUS[ui.status]}
+          {ui.dive && ui.status === 'drawing' ? '👀 Looking around' : ui.dive && ui.status === 'grab' ? '🙌 Diving' : STATUS[ui.status]}
           {ui.replaying && ' · ▶ replay'}
         </div>
-        {ui.zoom !== null && (
+        {ui.zoom !== null && !ui.dive && (
           <button className="chip zoom-chip" data-airtap onClick={() => engine?.resetView()} title="Back to 1× (✌️ hold · 0)">
             🔍 {ui.zoom.toFixed(1)}× <span>✌️ reset</span>
           </button>
         )}
         <div className="spacer" />
+        <Btn title="Infinite dive (D)" active={ui.dive} onClick={() => engine?.setDive(!get().dive)}>
+          ♾️<small>Dive</small>
+        </Btn>
         <Btn title="Lift off to 3D (L)" active={ui.holo} onClick={() => engine?.setHolo(!get().holo)}>
           ✨<small>3D</small>
         </Btn>
@@ -141,7 +152,44 @@ export function Studio() {
 
       <Toast />
 
-      {ui.holo ? (
+      {ui.dive ? (
+        <footer className="hud hud-bottom dock dive-dock">
+          <div className="dive-info" aria-live="polite">
+            <span className="depth">level {ui.diveDepth}</span>
+            <span className="caption">{ui.diveCaption}</span>
+          </div>
+          <div className="group">
+            {WORLDS.map((w) => (
+              <Btn key={w.id} title={w.label} active={ui.diveWorld === w.id} onClick={() => engine?.setDiveWorld(w.id)}>
+                {w.icon}
+                <small>{w.label}</small>
+              </Btn>
+            ))}
+          </div>
+          {ui.diveWorld === 'droste' && (
+            <div className="group">
+              <Btn title="Spiral your camera" active={ui.drosteSource === 'camera'} onClick={() => engine?.setDrosteSource('camera')}>
+                📷<small>You</small>
+              </Btn>
+              <Btn title="Spiral a painting (tap again for the next one)" active={ui.drosteSource === 'art'} onClick={() => engine?.setDrosteSource('art')}>
+                🎨<small>Art</small>
+              </Btn>
+            </div>
+          )}
+          <div className="group">
+            <Btn title="Auto-dive" active={ui.autoDive} onClick={() => engine?.setAutoDive(!ui.autoDive)}>
+              {ui.autoDive ? '⏩' : '⏸️'}
+              <small>Auto</small>
+            </Btn>
+            <Btn title="Back to the surface (✌️ hold · 0)" onClick={() => engine?.resetView()}>
+              🛟<small>Surface</small>
+            </Btn>
+            <Btn title="Back to paper (D)" onClick={() => engine?.setDive(false)} className="wide">
+              ↩️ Paper
+            </Btn>
+          </div>
+        </footer>
+      ) : ui.holo ? (
         <footer className="hud hud-bottom dock holo-dock">
           <span className="hint">🤏 Pinch &amp; drag to spin · 🙌 two hands to resize · scroll to zoom</span>
           <Btn title="Back to 2D (L)" onClick={() => engine?.setHolo(false)} className="wide">
@@ -239,8 +287,9 @@ function HelpPanel() {
     ['🙌 Pinch with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
     ['✌️ Hold peace sign', 'Fly back to 1× zoom'],
     ['🤟 Hold rock on', 'Rainbow ink'],
+    ['♾️ Dive', 'Endless zoom worlds. 🙌 Pull both hands apart to fall deeper, push together to climb out, ✍️ grip and drag to look around. Mouse: scroll and drag'],
     ['Mouse / pen', 'Draw. Space+drag or middle-drag pans, ⌘/ctrl+scroll zooms'],
-    ['Keys', 'N I K E brushes · 1–7 colors · [ ] size · M mirror · R replay · C wipe · L lift off to 3D · S save · V record · 0 reset zoom · H hide UI'],
+    ['Keys', 'N I K E brushes · 1–7 colors · [ ] size · M mirror · R replay · C wipe · L lift off to 3D · D dive · S save · V record · 0 reset zoom · H hide UI'],
   ];
   return (
     <aside className="panel" aria-label="Help">
@@ -337,6 +386,7 @@ function useKeyboard() {
       else if (k === 'r') engine?.toggleReplay();
       else if (k === 'c') engine?.clear();
       else if (k === 'l') engine?.setHolo(!s.holo);
+      else if (k === 'd') engine?.setDive(!s.dive);
       else if (k === 's') engine?.savePNG();
       else if (k === 'v') engine?.toggleRecording();
       else if (k === '0') engine?.resetView();

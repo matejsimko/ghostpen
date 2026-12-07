@@ -9,6 +9,7 @@ const MOVES = [
   { emoji: '✌️', title: 'Peace = fly home', text: 'Hold ✌️ to zoom back to where you started.' },
   { emoji: '🤟', title: 'Rock on = rainbow', text: 'Because why not.' },
   { emoji: '✨', title: 'Lift off to 3D', text: 'Your doodle turns into a spinning neon hologram.' },
+  { emoji: '♾️', title: 'Dive forever', text: 'Pull your hands apart to fall through an endless museum, masterpieces, a Droste spiral of you, and a fractal cosmos.' },
 ];
 
 export function Landing() {

@@ -6,6 +6,7 @@ import { PinchDetector, extendedFingers, gripRatio, pinchRatio, sensitivityToThr
 import { Doc, drawStroke, replayAt, type Pt, type Stroke } from './strokes';
 import { createRecognizer, openCamera, runOnFrames, type TrackResult } from './tracker';
 import type { Holo } from './holo';
+import type { Dive, WorldId } from './dive/Dive';
 import { sfx, unlockAudio } from './sfx';
 
 type XY = [number, number];
@@ -65,8 +66,11 @@ export class Engine {
   private eraseHand: Hand | null = null;
   /** spring velocities while flying back to the home view (center x, center y, log scale) */
   private viewAnim: { vx: number; vy: number; vs: number } | null = null;
-  private grab: { a: Hand; b: Hand; a0: XY; b0: XY; view0: View; holoScale0: number } | null = null;
+  /** `d`: last hand distance, for the ∞ dive's relative zoom */
+  private grab: { a: Hand; b: Hand; a0: XY; b0: XY; view0: View; holoScale0: number; d: number } | null = null;
   private holoDrag: { hand: Hand | null; last: XY } | null = null;
+  /** ∞ dive: pen grip / mouse drag looks around */
+  private diveLook: { hand: Hand | null; last: XY } | null = null;
 
   private stream: MediaStream | null = null;
   private stopFrames: (() => void) | null = null;
@@ -79,6 +83,7 @@ export class Engine {
   private replayStart = 0;
   private recorder: MediaRecorder | null = null;
   private holo: Holo | null = null;
+  private dive: Dive | null = null;
   private spaceDown = false;
   private pan: { x: number; y: number; view0: View } | null = null;
   private disposers: (() => void)[] = [];
@@ -163,6 +168,7 @@ export class Engine {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.recorder?.stop();
     this.holo?.dispose();
+    this.dive?.dispose();
     this.disposers.forEach((d) => d());
   }
 
@@ -175,6 +181,7 @@ export class Engine {
       c.height = Math.round(this.H * this.dpr);
     }
     this.holo?.resize(this.W, this.H, this.dpr);
+    this.dive?.resize(this.W, this.H, this.dpr);
     this.layerDirty = true;
   }
 
@@ -303,6 +310,7 @@ export class Engine {
       this.penHand = null;
     }
     if (this.holoDrag) this.holoDrag = null;
+    if (this.diveLook) this.diveLook = null;
     sfx.grab(true);
     this.grab = {
       a: other,
@@ -311,6 +319,7 @@ export class Engine {
       b0: [...h.pos],
       view0: { ...this.view },
       holoScale0: this.holo?.scale ?? 1,
+      d: Math.hypot(other.pos[0] - h.pos[0], other.pos[1] - h.pos[1]),
     };
     other.consumed = h.consumed = true;
   }
@@ -319,6 +328,7 @@ export class Engine {
     h.pinchUpAt = performance.now();
     if (this.grab && (this.grab.a === h || this.grab.b === h)) {
       this.grab = null;
+      this.dive?.release();
       sfx.grab(false);
       this.layerDirty = true;
     }
@@ -332,6 +342,10 @@ export class Engine {
     if (!h.pinch.pinched && this.tryTap(h)) return;
     if (this.eraseHand) {
       h.consumed = true;
+      return;
+    }
+    if (get().dive) {
+      this.diveLook = { hand: h, last: [...h.pos] };
       return;
     }
     if (get().holo) {
@@ -349,6 +363,9 @@ export class Engine {
     else if (this.holoDrag?.hand === h) {
       this.holo?.drag(h.pos[0] - this.holoDrag.last[0], h.pos[1] - this.holoDrag.last[1]);
       this.holoDrag.last = [...h.pos];
+    } else if (this.diveLook?.hand === h) {
+      this.dive?.lookBy(h.pos[0] - this.diveLook.last[0], h.pos[1] - this.diveLook.last[1]);
+      this.diveLook.last = [...h.pos];
     }
   }
 
@@ -362,10 +379,18 @@ export class Engine {
       this.holoDrag = null;
       this.holo?.release();
     }
+    if (this.diveLook?.hand === h) this.diveLook = null;
   }
 
   private updateGrab() {
     const g = this.grab!;
+    if (get().dive && this.dive) {
+      // pull hands apart = fall deeper, push together = climb back out
+      const d = Math.hypot(g.a.pos[0] - g.b.pos[0], g.a.pos[1] - g.b.pos[1]);
+      if (d > 1 && g.d > 1) this.dive.push(Math.log(d / g.d) * 2.5);
+      g.d = d;
+      return;
+    }
     if (get().holo && this.holo) {
       const d0 = Math.hypot(g.a0[0] - g.b0[0], g.a0[1] - g.b0[1]);
       const d = Math.hypot(g.a.pos[0] - g.b.pos[0], g.a.pos[1] - g.b.pos[1]);
@@ -406,7 +431,7 @@ export class Engine {
     p.r = Math.hypot(h.pts[5][0] - h.pts[17][0], h.pts[5][1] - h.pts[17][1]) * 0.8;
 
     if (!p.erasing) {
-      if (p.openAt && now - p.openAt >= 90 && now - h.pinchUpAt > 350 && !this.stroke && !this.grab && !get().holo) {
+      if (p.openAt && now - p.openAt >= 90 && now - h.pinchUpAt > 350 && !this.stroke && !this.grab && !get().holo && !get().dive) {
         p.erasing = true;
         this.eraseHand = h;
         if (get().replaying) this.stopReplay();
@@ -458,7 +483,7 @@ export class Engine {
     let status: Status;
     if (this.grab) status = 'grab';
     else if (this.eraseHand) status = 'erasing';
-    else if (this.stroke || this.holoDrag) status = 'drawing';
+    else if (this.stroke || this.holoDrag || this.diveLook) status = 'drawing';
     else if (this.hands.length) status = 'hover';
     else status = 'no-hand';
     const prev = get().status;
@@ -539,6 +564,7 @@ export class Engine {
   /** Fly back to the home view (1×, no pan) on a critically damped spring. */
   resetView() {
     sfx.home();
+    if (get().dive && this.dive) return this.dive.goHome();
     if (reducedMotion()) {
       this.setView({ x: 0, y: 0, scale: 1 });
       return;
@@ -660,6 +686,7 @@ export class Engine {
 
   async setHolo(on: boolean) {
     if (on && !this.doc.strokes.length) return toast('Draw something to lift off ✨');
+    if (on && get().dive) await this.setDive(false);
     if (on && !this.holo) {
       const { Holo } = await import('./holo');
       this.holo = new Holo(reducedMotion());
@@ -677,6 +704,61 @@ export class Engine {
     this.layerDirty = true;
   }
 
+  // ───────────────────────────── ∞ dive ─────────────────────────────
+
+  async setDive(on: boolean) {
+    if (on === get().dive) return;
+    if (!on) {
+      sfx.liftOff(false);
+      sfx.holoAmbient(false);
+      sfx.holoMotion(0);
+      this.diveLook = null;
+      set({ dive: false });
+      this.layerDirty = true;
+      return;
+    }
+    if (get().holo) await this.setHolo(false);
+    if (this.stroke) this.commitStroke();
+    if (!this.dive) {
+      const { Dive } = await import('./dive/Dive');
+      const s = get();
+      const dive = new Dive(this.video, reducedMotion());
+      dive.onLevel = (n, dir) => {
+        sfx.portal(n, dir);
+        set({ diveDepth: n });
+      };
+      dive.auto = s.autoDive;
+      if (!s.useCamera) set({ drosteSource: 'art' });
+      dive.setDrosteSource(get().drosteSource);
+      dive.resize(this.W, this.H, this.dpr);
+      await dive.setWorld(s.diveWorld);
+      if (this.disposed) return dive.dispose();
+      this.dive = dive;
+    }
+    sfx.liftOff(true);
+    sfx.holoAmbient(true);
+    set({ dive: true, replaying: false, diveDepth: this.dive.level, diveCaption: this.dive.caption });
+  }
+
+  async setDiveWorld(id: WorldId) {
+    set({ diveWorld: id });
+    if (!this.dive) return;
+    sfx.portal(0, 1);
+    await this.dive.setWorld(id);
+    set({ diveDepth: 0, diveCaption: this.dive.caption });
+  }
+
+  setDrosteSource(src: 'camera' | 'art') {
+    if (src === 'camera' && !get().useCamera) return toast('📷 Camera is off: using paintings');
+    this.dive?.setDrosteSource(src);
+    set({ drosteSource: src });
+  }
+
+  setAutoDive(on: boolean) {
+    if (this.dive) this.dive.auto = on;
+    set({ autoDive: on });
+  }
+
   // ───────────────────────────── mouse / trackpad / pen ─────────────────────────────
 
   private bindPointer() {
@@ -686,6 +768,8 @@ export class Engine {
       unlockAudio();
       if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
         this.pan = { x: e.clientX, y: e.clientY, view0: { ...this.view } };
+      } else if (e.button === 0 && get().dive) {
+        this.diveLook = { hand: null, last: pos(e) };
       } else if (e.button === 0 && get().holo) {
         this.holoDrag = { hand: null, last: pos(e) };
         this.holo?.grab();
@@ -700,6 +784,9 @@ export class Engine {
     const move = (e: PointerEvent) => {
       if (this.pan) {
         this.setView({ ...this.pan.view0, x: this.pan.view0.x + e.clientX - this.pan.x, y: this.pan.view0.y + e.clientY - this.pan.y });
+      } else if (this.diveLook && !this.diveLook.hand) {
+        this.dive?.lookBy(e.clientX - this.diveLook.last[0], e.clientY - this.diveLook.last[1]);
+        this.diveLook.last = pos(e);
       } else if (this.holoDrag && !this.holoDrag.hand) {
         this.holo?.drag(e.clientX - this.holoDrag.last[0], e.clientY - this.holoDrag.last[1]);
         this.holoDrag.last = pos(e);
@@ -712,6 +799,7 @@ export class Engine {
     };
     const up = () => {
       if (this.pan) this.pan = null;
+      else if (this.diveLook && !this.diveLook.hand) this.diveLook = null;
       else if (this.holoDrag && !this.holoDrag.hand) {
         this.holoDrag = null;
         this.holo?.release();
@@ -719,6 +807,11 @@ export class Engine {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (get().dive && this.dive) {
+        // scroll / trackpad pinch: a flick deeper or back out that coasts
+        this.dive.impulse(-e.deltaY * (e.ctrlKey ? 0.02 : 0.004));
+        return;
+      }
       if (get().holo && this.holo) {
         this.setHoloScale(this.holo.scale * Math.exp(-e.deltaY * 0.002));
         return;
@@ -778,9 +871,9 @@ export class Engine {
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // camera, mirrored like a selfie
+    // camera, mirrored like a selfie (the dive worlds are opaque)
     const v = this.video;
-    if (s.useCamera && v.readyState >= 2 && s.cameraOpacity > 0) {
+    if (!s.dive && s.useCamera && v.readyState >= 2 && s.cameraOpacity > 0) {
       const r = coverRect(v.videoWidth, v.videoHeight, this.W, this.H);
       ctx.setTransform(-this.dpr, 0, 0, this.dpr, this.dpr * (r.x + r.w), this.dpr * r.y);
       ctx.globalAlpha = s.cameraOpacity;
@@ -789,7 +882,13 @@ export class Engine {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    if (s.holo && this.holo) {
+    if (s.dive && this.dive?.canvas) {
+      this.dive.render(dt);
+      sfx.holoMotion(this.dive.speed * 5);
+      ctx.drawImage(this.dive.canvas, 0, 0, this.canvas.width, this.canvas.height);
+      const caption = this.dive.caption;
+      if (caption !== s.diveCaption) set({ diveCaption: caption });
+    } else if (s.holo && this.holo) {
       this.holo.render(dt);
       sfx.holoMotion(this.holo.spinSpeed);
       ctx.drawImage(this.holo.canvas, 0, 0, this.canvas.width, this.canvas.height);

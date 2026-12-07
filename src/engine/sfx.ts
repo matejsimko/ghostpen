@@ -351,6 +351,18 @@ export const sfx = {
     if (!pad || !ctx) return;
     pad.gain.setTargetAtTime(on && live() ? 0.0035 : 0, ctx.currentTime, on ? 0.6 : 0.25);
   },
+  /**
+   * ∞ Dive: passing through a frame / doorway. An airy whoosh plus a glassy
+   * two-note chime that walks up the scale going deeper, down coming back.
+   */
+  portal(level: number, dir: number) {
+    if (!live() || !throttle('portal', 140)) return;
+    const i = ((level % 5) + 5) % 5;
+    const semi = PENTA[i] + (dir > 0 ? 0 : -5);
+    noiseSweep(dir > 0 ? 400 : 2200, dir > 0 ? 2200 : 400, 0.45, 0.035);
+    tone({ freq: note(semi), decay: 0.5, attack: 0.02, gain: 0.045 });
+    tone({ freq: note(semi + 7), at: 0.06, decay: 0.7, attack: 0.02, gain: 0.03, type: 'triangle' });
+  },
   /** a hand appeared after a while: little ghostly hello */
   hello() {
     if (!live()) return;
