@@ -11,6 +11,7 @@ const STATUS: Record<Status, string> = {
   'no-hand': '👋 Show me a hand',
   hover: '🤏 Pinch to draw',
   drawing: '✍️ Drawing',
+  erasing: '🧽 Wiping',
   grab: '🙌 Zoom & pan',
   mouse: '🖱️ Mouse mode',
 };
@@ -72,6 +73,11 @@ export function Studio() {
           {STATUS[ui.status]}
           {ui.replaying && ' · ▶ replay'}
         </div>
+        {ui.zoom !== null && (
+          <button className="chip zoom-chip" data-airtap onClick={() => engine?.resetView()} title="Back to 1× (✌️ hold · 0)">
+            🔍 {ui.zoom.toFixed(1)}× <span>✌️ reset</span>
+          </button>
+        )}
         <div className="spacer" />
         <Btn title="Lift off to 3D (L)" active={ui.holo} onClick={() => engine?.setHolo(!get().holo)}>
           ✨<small>3D</small>
@@ -152,10 +158,10 @@ export function Studio() {
             <Btn title="Mirror / kaleidoscope (M)" active={ui.symmetry > 0} onClick={cycleSymmetry}>
               🪞<small>{ui.symmetry ? `${ui.symmetry}×` : 'Mirror'}</small>
             </Btn>
-            <Btn title="Undo (⌘Z · 👎)" disabled={!ui.canUndo} onClick={() => engine?.undo()}>
+            <Btn title="Undo (⌘Z)" disabled={!ui.canUndo} onClick={() => engine?.undo()}>
               ↩️<small>Undo</small>
             </Btn>
-            <Btn title="Redo (⇧⌘Z · 👍)" disabled={!ui.canRedo} onClick={() => engine?.redo()}>
+            <Btn title="Redo (⇧⌘Z)" disabled={!ui.canRedo} onClick={() => engine?.redo()}>
               ↪️<small>Redo</small>
             </Btn>
             <Btn title="Replay timelapse (R)" active={ui.replaying} onClick={() => engine?.toggleReplay()}>
@@ -196,13 +202,12 @@ function Toast() {
 function HelpPanel() {
   const rows: [string, string][] = [
     ['🤏 Pinch', 'Draw. Pinch over a button to press it'],
-    ['🙌 Pinch with both hands', 'Zoom and pan the page'],
-    ['👎 Hold thumbs down', 'Undo'],
-    ['👍 Hold thumbs up', 'Redo'],
-    ['✌️ Hold peace sign', 'Eraser on / off'],
+    ['🖐️ Open palm', 'Sponge eraser: wipe like a whiteboard'],
+    ['🙌 Pinch with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
+    ['✌️ Hold peace sign', 'Fly back to 1× zoom'],
     ['🤟 Hold rock on', 'Rainbow ink'],
     ['Mouse / pen', 'Draw. Space+drag or middle-drag pans, ⌘/ctrl+scroll zooms'],
-    ['Keys', 'N I K E brushes · 1–7 colors · [ ] size · M mirror · R replay · C wipe · L lift off to 3D · S save · V record · 0 reset view · H hide UI'],
+    ['Keys', 'N I K E brushes · 1–7 colors · [ ] size · M mirror · R replay · C wipe · L lift off to 3D · S save · V record · 0 reset zoom · H hide UI'],
   ];
   return (
     <aside className="panel" aria-label="Help">

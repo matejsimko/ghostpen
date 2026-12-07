@@ -1,5 +1,5 @@
 import { GestureRecognizer } from '@mediapipe/tasks-vision';
-import { get, set, toast, toggleEraser, type Status } from '../store';
+import { get, set, toast, type Status } from '../store';
 import { coverRect, grabView, landmarkToScreen, screenToWorld, type View } from './geometry';
 import { OneEuro2D, smoothnessToCutoff } from './oneEuro';
 import { PinchDetector, pinchRatio, sensitivityToThresholds, trimReleaseTail } from './pinch';
@@ -24,7 +24,13 @@ interface Hand {
   consumed: boolean;
   pulseAt: number;
   hoverEl: HTMLElement | null;
+  /** open-palm sponge eraser: frames with/without an open palm, smoothed palm center + radius */
+  palm: { on: number; off: number; erasing: boolean; filter: OneEuro2D; pos: XY; r: number };
+  /** when the last pinch ended: relaxing the hand after a stroke must not start the sponge */
+  pinchUpAt: number;
 }
+
+const PALM_IDX = [0, 5, 9, 13, 17];
 
 const HOLD_MS = 650;
 const BG = '#0e0b1f';
@@ -49,6 +55,9 @@ export class Engine {
   private hands: Hand[] = [];
   private stroke: Stroke | null = null;
   private penHand: Hand | null = null;
+  private eraseHand: Hand | null = null;
+  /** spring velocities while flying back to the home view (center x, center y, log scale) */
+  private viewAnim: { vx: number; vy: number; vs: number } | null = null;
   private grab: { a: Hand; b: Hand; a0: XY; b0: XY; view0: View; holoScale0: number } | null = null;
   private holoDrag: { hand: Hand | null; last: XY } | null = null;
 
@@ -187,12 +196,14 @@ export class Engine {
       else if (ev === 'up') this.pinchUp(h);
       else if (h.pinch.pinched) this.pinchMove(h, now);
       if (!h.pinch.pinched) this.updateHold(h, now);
+      this.updatePalm(h, now, cutoff);
     });
 
     // hands that vanished: release after a short grace period (tracking blips)
     this.hands = this.hands.filter((h) => {
       if (seen.has(h) || now - h.lastSeen < 150) return true;
       if (h.pinch.pinched) this.pinchUp(h);
+      if (h.palm.erasing) this.endPalm(h);
       this.setHover(h, null);
       return false;
     });
@@ -227,6 +238,8 @@ export class Engine {
       consumed: false,
       pulseAt: 0,
       hoverEl: null,
+      palm: { on: 0, off: 0, erasing: false, filter: new OneEuro2D(), pos: wrist, r: 0 },
+      pinchUpAt: 0,
     };
     this.hands.push(h);
     return h;
@@ -246,6 +259,10 @@ export class Engine {
       target.click();
       target.classList.add('air-press');
       setTimeout(() => target.classList.remove('air-press'), 180);
+      return;
+    }
+    if (this.eraseHand) {
+      h.consumed = true;
       return;
     }
     const other = this.hands.find((o) => o !== h && o.pinch.pinched && !o.consumed);
@@ -288,6 +305,7 @@ export class Engine {
   }
 
   private pinchUp(h: Hand) {
+    h.pinchUpAt = performance.now();
     if (this.grab && (this.grab.a === h || this.grab.b === h)) {
       this.grab = null;
       this.layerDirty = true;
@@ -311,8 +329,48 @@ export class Engine {
       this.holo.scale = Math.min(Math.max((g.holoScale0 * d) / Math.max(d0, 1), 0.3), 4);
       return;
     }
-    this.view = grabView(g.view0, g.a0, g.b0, g.a.pos, g.b.pos);
-    this.layerDirty = true;
+    this.setView(grabView(g.view0, g.a0, g.b0, g.a.pos, g.b.pos));
+  }
+
+  /** Whole open palm = whiteboard sponge. Needs a few steady frames so a passing hand doesn't wipe. */
+  private updatePalm(h: Hand, now: number, cutoff: number) {
+    const p = h.palm;
+    const open = !h.pinch.pinched && h.gesture?.name === 'Open_Palm' && h.gesture.score > 0.6;
+    if (open) {
+      p.on++;
+      p.off = 0;
+    } else {
+      p.off++;
+      p.on = 0;
+    }
+    let cx = 0;
+    let cy = 0;
+    for (const i of PALM_IDX) {
+      cx += h.pts[i][0] / PALM_IDX.length;
+      cy += h.pts[i][1] / PALM_IDX.length;
+    }
+    p.filter.setParams(cutoff, 0.012);
+    p.pos = p.filter.filter(cx, cy, now / 1000);
+    p.r = Math.hypot(h.pts[5][0] - h.pts[17][0], h.pts[5][1] - h.pts[17][1]) * 0.8;
+
+    if (!p.erasing && p.on >= 6 && now - h.pinchUpAt > 500 && !this.stroke && !this.grab && !get().holo) {
+      p.erasing = true;
+      this.eraseHand = h;
+      if (get().replaying) this.stopReplay();
+      this.beginStroke(p.pos, now, 0.5, false, undefined, { brush: 'eraser', size: (p.r * 2) / this.view.scale, symmetry: 0, rainbow: false });
+    } else if (p.erasing && p.off >= 3) {
+      this.endPalm(h);
+    } else if (p.erasing && this.stroke) {
+      this.addPoint(p.pos, now, 0.5);
+    }
+  }
+
+  private endPalm(h: Hand) {
+    h.palm.erasing = false;
+    if (this.eraseHand === h) {
+      this.commitStroke();
+      this.eraseHand = null;
+    }
   }
 
   private updateHold(h: Hand, now: number) {
@@ -344,6 +402,7 @@ export class Engine {
   private syncStatus() {
     let status: Status;
     if (this.grab) status = 'grab';
+    else if (this.eraseHand) status = 'erasing';
     else if (this.stroke || this.holoDrag) status = 'drawing';
     else if (this.hands.length) status = 'hover';
     else status = 'no-hand';
@@ -352,19 +411,21 @@ export class Engine {
 
   // ───────────────────────────── strokes ─────────────────────────────
 
-  private beginStroke(p: XY, t: number, pressure: number, isPen: boolean, ratio?: number) {
+  private beginStroke(p: XY, t: number, pressure: number, isPen: boolean, ratio?: number, override?: Partial<Stroke>) {
     const s = get();
     const [cx, cy] = screenToWorld(this.view, this.W / 2, this.H / 2);
     this.stroke = {
       brush: s.brush,
       color: s.color,
       rainbow: s.rainbow && s.brush !== 'eraser',
-      size: s.brush === 'eraser' ? s.size * 3 : s.size,
+      // brush size is in *screen* px: zoomed in you draw finer, zoomed out bolder, same feel on screen
+      size: (s.brush === 'eraser' ? s.size * 3 : s.size) / this.view.scale,
       symmetry: s.symmetry,
       cx,
       cy,
       pressure: isPen,
       points: [],
+      ...override,
     };
     this.addPoint(p, t, pressure, ratio, true);
   }
@@ -406,12 +467,55 @@ export class Engine {
     if (!this.doc.strokes.length) return;
     this.doc.clear();
     this.afterDocChange();
-    toast('🧹 Wiped. 👎 brings it back');
+    toast('🧹 Wiped. Undo brings it back');
   }
 
+  /** Fly back to the home view (1×, no pan) on a critically damped spring. */
   resetView() {
-    this.view = { x: 0, y: 0, scale: 1 };
+    if (reducedMotion()) {
+      this.setView({ x: 0, y: 0, scale: 1 });
+      return;
+    }
+    this.viewAnim = { vx: 0, vy: 0, vs: 0 };
+  }
+
+  /** `user` = a hand/mouse moved the view: that interrupts any running reset animation. */
+  private setView(v: View, user = true) {
+    if (user) this.viewAnim = null;
+    this.view = v;
     this.layerDirty = true;
+    const home = Math.abs(v.scale - 1) < 0.01 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1;
+    const zoom = home ? null : Math.round(v.scale * 10) / 10;
+    if (get().zoom !== zoom) set({ zoom });
+  }
+
+  private stepViewAnim(dt: number) {
+    const a = this.viewAnim;
+    if (!a) return;
+    // animate the world point at screen center + log(scale): zooms about the center instead of swinging from a corner
+    const W2 = this.W / 2;
+    const H2 = this.H / 2;
+    let cx = (W2 - this.view.x) / this.view.scale;
+    let cy = (H2 - this.view.y) / this.view.scale;
+    let ls = Math.log(this.view.scale);
+    const w = (2 * Math.PI) / 0.5; // 0.5 s response, damping ratio 1 (no overshoot)
+    const n = Math.max(1, Math.ceil(dt * 240));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      a.vx += (-w * w * (cx - W2) - 2 * w * a.vx) * h;
+      a.vy += (-w * w * (cy - H2) - 2 * w * a.vy) * h;
+      a.vs += (-w * w * ls - 2 * w * a.vs) * h;
+      cx += a.vx * h;
+      cy += a.vy * h;
+      ls += a.vs * h;
+    }
+    const done = Math.abs(cx - W2) < 0.3 && Math.abs(cy - H2) < 0.3 && Math.abs(ls) < 0.001;
+    if (done) {
+      this.setView({ x: 0, y: 0, scale: 1 });
+      return;
+    }
+    const scale = Math.exp(ls);
+    this.setView({ x: W2 - cx * scale, y: H2 - cy * scale, scale }, false);
   }
 
   // ───────────────────────────── replay / export / record ─────────────────────────────
@@ -505,8 +609,7 @@ export class Engine {
     };
     const move = (e: PointerEvent) => {
       if (this.pan) {
-        this.view = { ...this.pan.view0, x: this.pan.view0.x + e.clientX - this.pan.x, y: this.pan.view0.y + e.clientY - this.pan.y };
-        this.layerDirty = true;
+        this.setView({ ...this.pan.view0, x: this.pan.view0.x + e.clientX - this.pan.x, y: this.pan.view0.y + e.clientY - this.pan.y });
       } else if (this.holoDrag && !this.holoDrag.hand) {
         this.holo?.drag(e.clientX - this.holoDrag.last[0], e.clientY - this.holoDrag.last[1]);
         this.holoDrag.last = pos(e);
@@ -534,11 +637,10 @@ export class Engine {
         // trackpad pinch / ctrl+wheel: zoom around the cursor
         const [wx, wy] = screenToWorld(this.view, e.clientX, e.clientY);
         const scale = Math.min(Math.max(this.view.scale * Math.exp(-e.deltaY * 0.01), 0.1), 12);
-        this.view = { x: e.clientX - wx * scale, y: e.clientY - wy * scale, scale };
+        this.setView({ x: e.clientX - wx * scale, y: e.clientY - wy * scale, scale });
       } else {
-        this.view = { ...this.view, x: this.view.x - e.deltaX, y: this.view.y - e.deltaY };
+        this.setView({ ...this.view, x: this.view.x - e.deltaX, y: this.view.y - e.deltaY });
       }
-      this.layerDirty = true;
     };
     const key = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) this.spaceDown = e.type === 'keydown';
@@ -577,6 +679,7 @@ export class Engine {
     const dt = Math.min((now - (this.lastFrame || now)) / 1000, 0.1);
     this.lastFrame = now;
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
+    this.stepViewAnim(dt);
 
     const s = get();
     const ctx = this.ctx;
@@ -656,10 +759,28 @@ export class Engine {
         }
       }
 
+      if (h.palm.erasing) {
+        const [px, py] = h.palm.pos;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, h.palm.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '26px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🧽', px, py);
+        ctx.textAlign = 'start';
+        ctx.textBaseline = 'alphabetic';
+        continue;
+      }
+
       const [x, y] = h.pos;
       const ink = s.brush === 'eraser' ? '#ffffff' : s.rainbow ? '#ff6bcb' : s.color;
       const size = s.brush === 'eraser' ? s.size * 3 : s.size;
-      const r = Math.max((size * this.view.scale) / 2, 3);
+      const r = Math.max(size / 2, 3);
       const drawing = h.pinch.pinched && !h.consumed;
 
       if (drawing) {
@@ -736,9 +857,7 @@ export class Engine {
 }
 
 const HOLD_ACTIONS: Record<string, { label: string; run: (e: Engine) => void }> = {
-  Thumb_Down: { label: '👎 Undo', run: (e) => e.undo() },
-  Thumb_Up: { label: '👍 Redo', run: (e) => e.redo() },
-  Victory: { label: '✌️ Eraser', run: () => toggleEraser() },
+  Victory: { label: '✌️ Home', run: (e) => e.resetView() },
   ILoveYou: { label: '🤟 Rainbow', run: () => set({ rainbow: !get().rainbow }) },
 };
 

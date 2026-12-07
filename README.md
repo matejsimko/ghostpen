@@ -9,11 +9,12 @@ Hand tracking runs 100% in your browser (MediaPipe, bundled locally). Your camer
 | Gesture | Does |
 |---|---|
 | 🤏 Pinch (thumb + index) | Draw. Pinch over a button to press it |
+| 🖐️ Open palm | Sponge eraser: wipe like a whiteboard |
 | 🙌 Pinch with both hands | Zoom and pan (in 3D: resize) |
-| 👎 Hold thumbs down | Undo |
-| 👍 Hold thumbs up | Redo |
-| ✌️ Hold peace sign | Eraser on / off |
+| ✌️ Hold peace sign | Fly back to 1× zoom |
 | 🤟 Hold rock on | Rainbow ink |
+
+Pen size is in screen pixels: zoom in and you draw finer detail, not giant blobs.
 
 Mouse, trackpad and Apple Pencil / stylus (with pressure) work too. Press `?` in the app for all keyboard shortcuts.
 

@@ -238,6 +238,9 @@ h1 em {
 .status { font-weight: 600; color: var(--muted); }
 .status-drawing { color: var(--mint); }
 .status-grab { color: var(--pink); }
+.zoom-chip { white-space: nowrap; }
+.zoom-chip span { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+.zoom-chip.air-hover { border-color: var(--mint); }
 .unzen { position: absolute; right: 1rem; bottom: 1rem; }
 
 .dock {

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 export type Brush = 'ink' | 'neon' | 'marker' | 'eraser';
 export type Symmetry = 0 | 2 | 4 | 6 | 8;
-export type Status = 'loading' | 'no-camera' | 'no-hand' | 'hover' | 'drawing' | 'grab' | 'mouse';
+export type Status = 'loading' | 'no-camera' | 'no-hand' | 'hover' | 'drawing' | 'erasing' | 'grab' | 'mouse';
 
 export const PALETTE = ['#f5f3ff', '#7cf7d4', '#5ab8ff', '#b388ff', '#ff6bcb', '#ff8a4c', '#ffe15c'];
 
@@ -28,6 +28,8 @@ export interface UIState {
   cameras: MediaDeviceInfo[];
   cameraId: string | null;
 
+  /** current zoom, or null when at the home view */
+  zoom: number | null;
   holo: boolean;
   recording: boolean;
   replaying: boolean;
@@ -59,6 +61,7 @@ export const useUI = create<UIState>(() => ({
   cameras: [],
   cameraId: null,
 
+  zoom: null,
   holo: false,
   recording: false,
   replaying: false,

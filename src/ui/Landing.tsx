@@ -4,8 +4,8 @@ import { Ghost } from './Ghost';
 const MOVES = [
   { emoji: '🤏', title: 'Pinch to draw', text: 'Touch thumb to index finger. Let go to lift the pen.' },
   { emoji: '🙌', title: 'Two hands to zoom', text: 'Pinch with both hands and pull apart, like stretching taffy.' },
-  { emoji: '👎', title: 'Thumbs down = undo', text: 'Hold it for a beat. 👍 brings it back.' },
-  { emoji: '✌️', title: 'Peace = eraser', text: 'Hold ✌️ to swap between eraser and ink.' },
+  { emoji: '🖐️', title: 'Open palm = sponge', text: 'Show your whole palm and wipe, like a whiteboard.' },
+  { emoji: '✌️', title: 'Peace = fly home', text: 'Hold ✌️ to zoom back to where you started.' },
   { emoji: '🤟', title: 'Rock on = rainbow', text: 'Because why not.' },
   { emoji: '✨', title: 'Lift off to 3D', text: 'Your doodle turns into a spinning neon hologram.' },
 ];
