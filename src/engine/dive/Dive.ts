@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type WorldId = 'museum' | 'droste' | 'painting' | 'fractal';
+export type WorldId = 'museum' | 'droste' | 'painting' | 'fractal' | 'candy';
 
 export interface DiveState {
   /** depth in "levels": every +1 is one full picture-in-picture step; unbounded both ways */
@@ -27,7 +27,9 @@ export interface World {
 }
 
 /** levels per second when nobody touches anything */
-const AUTO: Record<WorldId, number> = { museum: 0.1, droste: 0.12, painting: 0.09, fractal: 0.15 };
+const AUTO: Record<WorldId, number> = { museum: 0.06, droste: 0.07, painting: 0.05, fractal: 0.08, candy: 0.07 };
+/** fastest dive / climb, levels per second */
+const MAX_SPEED = 1.5;
 
 /**
  * "∞ Dive": endless zoom worlds. Owns the depth (z) with momentum, the look
@@ -94,6 +96,7 @@ export class Dive {
     let world: World;
     if (id === 'fractal') world = new (await import('./fractal')).Fractal(this.gl());
     else if (id === 'droste') world = new (await import('./droste')).Droste(this.gl());
+    else if (id === 'candy') world = new (await import('./candy')).Candy(this.gl());
     else if (id === 'painting') world = new (await import('./painting')).PaintingDive();
     else world = new (await import('./museum')).Museum(this.gl());
     if (ticket !== this.loading) return world.dispose();
@@ -136,7 +139,7 @@ export class Dive {
     this.held = true;
     this.home = null;
     this.move(dz);
-    this.vz += (Math.max(Math.min(dz / dt, 4), -4) - this.vz) * 0.4;
+    this.vz += (Math.max(Math.min(dz / dt, MAX_SPEED), -MAX_SPEED) - this.vz) * 0.4;
   }
 
   release() {
@@ -147,7 +150,7 @@ export class Dive {
   /** wheel / trackpad: a flick that coasts */
   impulse(dv: number) {
     this.home = null;
-    this.vz = Math.max(Math.min(this.vz + dv, 4), -4);
+    this.vz = Math.max(Math.min(this.vz + dv, MAX_SPEED), -MAX_SPEED);
   }
 
   /** drag to look around, in screen px */
@@ -181,7 +184,7 @@ export class Dive {
       }
     } else if (!this.held) {
       const target = this.auto && !this.reducedMotion ? AUTO[this.id] : 0;
-      this.vz += (target - this.vz) * (1 - Math.exp(-dt * 1.2));
+      this.vz += (target - this.vz) * (1 - Math.exp(-dt * 2));
       this.move(this.vz * dt);
     } else if (performance.now() - this.lastPush > 60) {
       this.vz *= Math.pow(0.001, dt); // holding still: no fling on release

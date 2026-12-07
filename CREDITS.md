@@ -22,4 +22,11 @@ All third-party assets are public domain / CC0. Thank you to the people and inst
 | Circus Sideshow (Parade de cirque), 1887–88 | Georges Seurat | 437654 |
 | Young Woman with a Water Pitcher, ca. 1662 | Johannes Vermeer | 437881 |
 
+## Music (♾️ Dive)
+
+Public-domain compositions, synthesized live in the browser from the notes (no recordings are used):
+
+- Johann Pachelbel, *Canon in D* (c. 1680): the ground bass and first two violin lines
+- Wolfgang Amadeus Mozart, *12 Variations on “Ah vous dirai-je, Maman”*, K. 265 (1781–82): the theme
+
 Hand tracking: [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0).

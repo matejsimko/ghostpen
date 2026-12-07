@@ -387,7 +387,7 @@ export class Engine {
     if (get().dive && this.dive) {
       // pull hands apart = fall deeper, push together = climb back out
       const d = Math.hypot(g.a.pos[0] - g.b.pos[0], g.a.pos[1] - g.b.pos[1]);
-      if (d > 1 && g.d > 1) this.dive.push(Math.log(d / g.d) * 2.5);
+      if (d > 1 && g.d > 1) this.dive.push(Math.log(d / g.d));
       g.d = d;
       return;
     }
@@ -709,9 +709,7 @@ export class Engine {
   async setDive(on: boolean) {
     if (on === get().dive) return;
     if (!on) {
-      sfx.liftOff(false);
-      sfx.holoAmbient(false);
-      sfx.holoMotion(0);
+      sfx.diveMusic(null);
       this.diveLook = null;
       set({ dive: false });
       this.layerDirty = true;
@@ -723,10 +721,7 @@ export class Engine {
       const { Dive } = await import('./dive/Dive');
       const s = get();
       const dive = new Dive(this.video, reducedMotion());
-      dive.onLevel = (n, dir) => {
-        sfx.portal(n, dir);
-        set({ diveDepth: n });
-      };
+      dive.onLevel = (n) => set({ diveDepth: n });
       dive.auto = s.autoDive;
       if (!s.useCamera) set({ drosteSource: 'art' });
       dive.setDrosteSource(get().drosteSource);
@@ -735,15 +730,14 @@ export class Engine {
       if (this.disposed) return dive.dispose();
       this.dive = dive;
     }
-    sfx.liftOff(true);
-    sfx.holoAmbient(true);
+    this.syncDiveMusic();
     set({ dive: true, replaying: false, diveDepth: this.dive.level, diveCaption: this.dive.caption });
   }
 
   async setDiveWorld(id: WorldId) {
     set({ diveWorld: id });
     if (!this.dive) return;
-    sfx.portal(0, 1);
+    if (get().dive) this.syncDiveMusic();
     await this.dive.setWorld(id);
     set({ diveDepth: 0, diveCaption: this.dive.caption });
   }
@@ -752,6 +746,17 @@ export class Engine {
     if (src === 'camera' && !get().useCamera) return toast('📷 Camera is off: using paintings');
     this.dive?.setDrosteSource(src);
     set({ drosteSource: src });
+  }
+
+  setDiveMusic(on: boolean) {
+    set({ diveMusic: on });
+    if (get().dive) this.syncDiveMusic();
+  }
+
+  /** soft classical background: Mozart's Twinkle theme for the candy tunnel, Pachelbel's Canon everywhere else */
+  private syncDiveMusic() {
+    const s = get();
+    sfx.diveMusic(s.diveMusic ? (s.diveWorld === 'candy' ? 'twinkle' : 'canon') : null);
   }
 
   setAutoDive(on: boolean) {
@@ -809,7 +814,7 @@ export class Engine {
       e.preventDefault();
       if (get().dive && this.dive) {
         // scroll / trackpad pinch: a flick deeper or back out that coasts
-        this.dive.impulse(-e.deltaY * (e.ctrlKey ? 0.02 : 0.004));
+        this.dive.impulse(-e.deltaY * (e.ctrlKey ? 0.008 : 0.0015));
         return;
       }
       if (get().holo && this.holo) {
@@ -884,7 +889,7 @@ export class Engine {
 
     if (s.dive && this.dive?.canvas) {
       this.dive.render(dt);
-      sfx.holoMotion(this.dive.speed * 5);
+      sfx.diveSpeed(this.dive.speed);
       ctx.drawImage(this.dive.canvas, 0, 0, this.canvas.width, this.canvas.height);
       const caption = this.dive.caption;
       if (caption !== s.diveCaption) set({ diveCaption: caption });

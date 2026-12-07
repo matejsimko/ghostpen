@@ -41,6 +41,8 @@ export interface UIState {
   dive: boolean;
   diveWorld: WorldId;
   autoDive: boolean;
+  /** classical background music in the dive */
+  diveMusic: boolean;
   diveDepth: number;
   diveCaption: string;
   drosteSource: 'camera' | 'art';
@@ -82,6 +84,7 @@ export const useUI = create<UIState>(() => ({
   dive: false,
   diveWorld: 'museum',
   autoDive: true,
+  diveMusic: true,
   diveDepth: 0,
   diveCaption: '',
   drosteSource: 'camera',

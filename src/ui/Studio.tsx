@@ -32,6 +32,7 @@ const WORLDS: { id: WorldId; icon: string; label: string }[] = [
   { id: 'painting', icon: '🖼️', label: 'Painting' },
   { id: 'droste', icon: '🌀', label: 'Droste' },
   { id: 'fractal', icon: '🌌', label: 'Cosmos' },
+  { id: 'candy', icon: '🍭', label: 'Candy' },
 ];
 
 function Btn(props: { onClick: () => void; title: string; active?: boolean; disabled?: boolean; children: ReactNode; className?: string }) {
@@ -180,6 +181,9 @@ export function Studio() {
             <Btn title="Auto-dive" active={ui.autoDive} onClick={() => engine?.setAutoDive(!ui.autoDive)}>
               {ui.autoDive ? '⏩' : '⏸️'}
               <small>Auto</small>
+            </Btn>
+            <Btn title="Music: Pachelbel's Canon / Mozart's Twinkle variations" active={ui.diveMusic} onClick={() => engine?.setDiveMusic(!ui.diveMusic)}>
+              🎵<small>Music</small>
             </Btn>
             <Btn title="Back to the surface (✌️ hold · 0)" onClick={() => engine?.resetView()}>
               🛟<small>Surface</small>

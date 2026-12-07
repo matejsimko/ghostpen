@@ -27,12 +27,13 @@ Endless zoom worlds (`D`). Pull both hands apart to fall deeper, push them toget
 - 🖼️ **Painting**: every masterpiece has the next one hanging at its most interesting spot (Fuji, an eye, a church tower…). Fall through frame after frame.
 - 🌀 **Droste**: the Escher “Print Gallery” spiral, made from your live camera or a painting.
 - 🌌 **Cosmos**: a fractal nebula that never runs out of detail.
+- 🍭 **Candy** (for kids): a rainbow tunnel of smiling bubbles, stars, hearts and flowers that bounce, blink and spin.
 
 Every world is built so that one level deeper looks exactly like the start, so the zoom never ends and never loses precision. Paintings are public domain (The Met Open Access), statues CC0 (Poly Haven); see [CREDITS.md](CREDITS.md).
 
 ## Sound
 
-Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Hovering buttons plays a glass-harp note pitched by position (sweep the dock = a pentatonic scale); spinning the hologram drives a gyroscope whoosh with a soft click every 30°; zoom steps tick lower as things grow; an almost-silent projector pad breathes while the hologram is open; in ♾️ Dive the wind follows your speed and every doorway you pass rings a chime. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
+Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Hovering buttons plays a glass-harp note pitched by position (sweep the dock = a pentatonic scale); spinning the hologram drives a gyroscope whoosh with a soft click every 30°; zoom steps tick lower as things grow; an almost-silent projector pad breathes while the hologram is open; in ♾️ Dive calm classical music plays instead of effects: Pachelbel's Canon in D as a slow space pad with bells (Mozart's “Ah vous dirai-je, Maman” / Twinkle theme as a music box in 🍭 Candy). Both are public-domain compositions played live from the notes, no recordings; the sound opens up while you fall and mellows when you float. 🎵 turns it off. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
 
 ## How the accuracy works
 

@@ -25,6 +25,8 @@ const C5 = 523.25;
 const note = (semi: number) => C5 * 2 ** (semi / 12);
 
 function build(c: BaseAudioContext) {
+  if (music?.timer) clearTimeout(music.timer); // its nodes belong to the old context
+  music = null;
   ctx = c;
   master = c.createGain();
   const comp = c.createDynamicsCompressor();
@@ -351,17 +353,18 @@ export const sfx = {
     if (!pad || !ctx) return;
     pad.gain.setTargetAtTime(on && live() ? 0.0035 : 0, ctx.currentTime, on ? 0.6 : 0.25);
   },
-  /**
-   * ∞ Dive: passing through a frame / doorway. An airy whoosh plus a glassy
-   * two-note chime that walks up the scale going deeper, down coming back.
-   */
-  portal(level: number, dir: number) {
-    if (!live() || !throttle('portal', 140)) return;
-    const i = ((level % 5) + 5) % 5;
-    const semi = PENTA[i] + (dir > 0 ? 0 : -5);
-    noiseSweep(dir > 0 ? 400 : 2200, dir > 0 ? 2200 : 400, 0.45, 0.035);
-    tone({ freq: note(semi), decay: 0.5, attack: 0.02, gain: 0.045 });
-    tone({ freq: note(semi + 7), at: 0.06, decay: 0.7, attack: 0.02, gain: 0.03, type: 'triangle' });
+  /** ∞ Dive background music: a public-domain piece, played live from its notes (no recordings) */
+  diveMusic(piece: Track | null) {
+    if (!ctx) return;
+    if ((music?.track ?? null) === piece) return;
+    stopMusic();
+    if (piece) startMusic(piece);
+  },
+  /** dive speed (levels/s): the music opens up and brightens while you fall, mellows when you float */
+  diveSpeed(v: number) {
+    if (!music || !ctx) return;
+    const k = Math.min(v / 1.5, 1);
+    music.filter.frequency.setTargetAtTime(1300 + k * 2800, ctx.currentTime, 0.4);
   },
   /** a hand appeared after a while: little ghostly hello */
   hello() {
@@ -370,3 +373,159 @@ export const sfx = {
     tone({ freq: note(14), at: 0.08, decay: 0.4, gain: 0.03, attack: 0.03 });
   },
 };
+
+// ───────────────────────────── ∞ Dive music ─────────────────────────────
+//
+// Public-domain compositions, synthesized live from the score (no recording,
+// so no recording rights): a slow space pad + music-box bells, low-passed,
+// through the same reverb as everything else.
+
+export type Track = 'canon' | 'twinkle';
+
+const mtof = (m: number) => 440 * 2 ** ((m - 69) / 12);
+
+let music: {
+  track: Track;
+  out: GainNode;
+  filter: BiquadFilterNode;
+  voices: { osc: OscillatorNode; end: number }[];
+  loop: number;
+  nextAt: number;
+  timer: ReturnType<typeof setTimeout> | 0;
+} | null = null;
+
+/**
+ * Pachelbel, Canon in D (c. 1680): the eight-chord ground bass under the
+ * first two violin lines, one note per chord, very slow. Loops: line 1,
+ * line 2, line 1 an octave up, then pad alone to breathe.
+ */
+const CANON = {
+  step: 3.2,
+  chords: [[62, 66, 69], [61, 64, 69], [62, 66, 71], [61, 66, 69], [62, 67, 71], [62, 66, 69], [62, 67, 71], [61, 64, 69]],
+  bass: [50, 45, 47, 42, 43, 50, 43, 45],
+  lines: [[78, 76, 74, 73, 71, 69, 71, 73], [74, 73, 71, 69, 67, 66, 67, 64]],
+};
+
+/**
+ * Mozart, "Ah vous dirai-je, Maman" K. 265 (1781–82), the theme (the
+ * Twinkle Twinkle tune): melody as a music box over soft half-bar chords.
+ */
+const C = [60, 64, 67];
+const F = [60, 65, 69];
+const G = [59, 62, 67];
+const TW_A: [number, number][] = [[72, 1], [72, 1], [79, 1], [79, 1], [81, 1], [81, 1], [79, 2], [77, 1], [77, 1], [76, 1], [76, 1], [74, 1], [74, 1], [72, 2]];
+const TW_B: [number, number][] = [[79, 1], [79, 1], [77, 1], [77, 1], [76, 1], [76, 1], [74, 2], [79, 1], [79, 1], [77, 1], [77, 1], [76, 1], [76, 1], [74, 2]];
+const TWINKLE = {
+  beat: 0.62,
+  melody: [...TW_A, ...TW_B, ...TW_A],
+  chords: [C, C, F, C, F, C, G, C, C, F, C, G, C, F, C, G, C, C, F, C, F, C, G, C],
+};
+
+function startMusic(track: Track) {
+  const c = ctx!;
+  const out = c.createGain();
+  out.gain.value = 0;
+  out.gain.setTargetAtTime(0.55, c.currentTime, 1.5); // slow fade in, ~5 dB under the UI sounds
+  const filter = c.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 1300;
+  filter.Q.value = 0.5;
+  out.connect(filter).connect(bus);
+  music = { track, out, filter, voices: [], loop: 0, nextAt: c.currentTime + 0.4, timer: 0 };
+  queueLoop();
+}
+
+function stopMusic() {
+  if (!music || !ctx) return;
+  const m = music;
+  music = null;
+  const now = ctx.currentTime;
+  if (m.timer) clearTimeout(m.timer);
+  m.out.gain.cancelScheduledValues(now);
+  m.out.gain.setTargetAtTime(0, now, 0.5);
+  for (const v of m.voices) if (v.end > now + 3) v.osc.stop(now + 3);
+  setTimeout(() => m.out.disconnect(), 3500);
+}
+
+/** schedule one pass of the piece, then wake up shortly before it ends to queue the next */
+function queueLoop() {
+  if (!music || !ctx) return;
+  const m = music;
+  const t0 = m.nextAt;
+  const len = m.track === 'canon' ? canonLoop(t0, m.loop) : twinkleLoop(t0, m.loop);
+  m.loop++;
+  m.nextAt = t0 + len;
+  m.voices = m.voices.filter((v) => v.end > ctx!.currentTime);
+  m.timer = setTimeout(queueLoop, Math.max((m.nextAt - ctx.currentTime - 2) * 1000, 100));
+}
+
+function canonLoop(t0: number, loop: number): number {
+  const variant = loop % 4;
+  const line = variant === 3 ? null : CANON.lines[variant === 1 ? 1 : 0];
+  const up = variant === 2 ? 12 : 0;
+  CANON.chords.forEach((chord, i) => {
+    const t = t0 + i * CANON.step;
+    for (const n of chord) padNote(n, t, CANON.step, 0.006);
+    padNote(CANON.bass[i], t, CANON.step, 0.009);
+    if (line) bellNote(line[i] + up, t + 0.05, up ? 0.022 : 0.03, 3.2);
+  });
+  return CANON.chords.length * CANON.step;
+}
+
+function twinkleLoop(t0: number, loop: number): number {
+  const up = loop % 2 ? 12 : 0;
+  const b = TWINKLE.beat;
+  let t = t0;
+  for (const [n, beats] of TWINKLE.melody) {
+    bellNote(n + up, t, up ? 0.024 : 0.03, beats * b + 1.2);
+    t += beats * b;
+  }
+  TWINKLE.chords.forEach((chord, i) => {
+    const tc = t0 + i * 2 * b;
+    for (const n of chord) padNote(n - 12, tc, 2 * b, 0.0045);
+    bellNote(chord[0] - 12, tc, 0.012, 1.2);
+  });
+  return t - t0;
+}
+
+function keep(osc: OscillatorNode, end: number) {
+  osc.stop(end);
+  music!.voices.push({ osc, end });
+}
+
+/** soft space pad note: two slightly detuned voices, slow swell, long overlapping release */
+function padNote(midi: number, t: number, dur: number, gain: number) {
+  const c = ctx!;
+  const f = mtof(midi);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + Math.min(1.2, dur * 0.5));
+  g.gain.setValueAtTime(gain, t + dur);
+  g.gain.linearRampToValueAtTime(0, t + dur + 1.4);
+  g.connect(music!.out);
+  for (const [type, k] of [['sine', 1], ['triangle', 1.004]] as const) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.value = f * k;
+    o.connect(g);
+    o.start(t);
+    keep(o, t + dur + 1.5);
+  }
+}
+
+/** music-box / celesta bell: a sine with two quick high partials */
+function bellNote(midi: number, t: number, gain: number, decay: number) {
+  const c = ctx!;
+  const f = mtof(midi);
+  for (const [k, amp, d] of [[1, 1, decay], [2, 0.22, decay * 0.3], [4.02, 0.06, 0.25]] as const) {
+    const o = c.createOscillator();
+    o.frequency.value = f * k;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain * amp, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(music!.out);
+    o.start(t);
+    keep(o, t + d + 0.05);
+  }
+}
