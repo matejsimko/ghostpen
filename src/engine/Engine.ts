@@ -87,6 +87,9 @@ export class Engine {
   private soundPos: XY | null = null;
   private soundSpeed = 0;
   private handGoneAt = 0;
+  /** last zoom "notch" (≈12 % steps) for the 2D view and the hologram, for the zoom ticks */
+  private zoomStep = 0;
+  private holoStep = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -366,7 +369,7 @@ export class Engine {
     if (get().holo && this.holo) {
       const d0 = Math.hypot(g.a0[0] - g.b0[0], g.a0[1] - g.b0[1]);
       const d = Math.hypot(g.a.pos[0] - g.b.pos[0], g.a.pos[1] - g.b.pos[1]);
-      this.holo.scale = Math.min(Math.max((g.holoScale0 * d) / Math.max(d0, 1), 0.3), 4);
+      this.setHoloScale((g.holoScale0 * d) / Math.max(d0, 1));
       return;
     }
     this.setView(grabView(g.view0, g.a0, g.b0, g.a.pos, g.b.pos));
@@ -441,6 +444,7 @@ export class Engine {
 
   private setHover(h: Hand, el: HTMLElement | null) {
     if (h.hoverEl === el) return;
+    if (el && !(el as HTMLButtonElement).disabled) hoverSound(el);
     h.hoverEl?.classList.remove('air-hover');
     h.hoverEl = el;
     el?.classList.add('air-hover');
@@ -544,12 +548,25 @@ export class Engine {
 
   /** `user` = a hand/mouse moved the view: that interrupts any running reset animation. */
   private setView(v: View, user = true) {
-    if (user) this.viewAnim = null;
+    if (user) {
+      this.viewAnim = null;
+      const step = Math.round(Math.log2(v.scale) * 6);
+      if (step !== this.zoomStep) sfx.scaleTick(v.scale);
+      this.zoomStep = step;
+    }
     this.view = v;
     this.layerDirty = true;
     const home = Math.abs(v.scale - 1) < 0.01 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1;
     const zoom = home ? null : Math.round(v.scale * 10) / 10;
     if (get().zoom !== zoom) set({ zoom });
+  }
+
+  private setHoloScale(v: number) {
+    const scale = Math.min(Math.max(v, 0.3), 4);
+    this.holo!.scale = scale;
+    const step = Math.round(Math.log2(scale) * 6);
+    if (step !== this.holoStep) sfx.scaleTick(scale);
+    this.holoStep = step;
   }
 
   private stepViewAnim(dt: number) {
@@ -646,11 +663,16 @@ export class Engine {
     if (on && !this.holo) {
       const { Holo } = await import('./holo');
       this.holo = new Holo(reducedMotion());
+      this.holo.onDetent = (n) => sfx.detent(n);
       this.holo.resize(this.W, this.H, this.dpr);
     }
     if (on) this.holo!.setStrokes(this.doc.strokes);
     if (this.stroke) this.commitStroke();
-    if (on !== get().holo) sfx.liftOff(on);
+    if (on !== get().holo) {
+      sfx.liftOff(on);
+      sfx.holoAmbient(on);
+      if (!on) sfx.holoMotion(0);
+    }
     set({ holo: on, replaying: false });
     this.layerDirty = true;
   }
@@ -698,7 +720,7 @@ export class Engine {
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       if (get().holo && this.holo) {
-        this.holo.scale = Math.min(Math.max(this.holo.scale * Math.exp(-e.deltaY * 0.002), 0.3), 4);
+        this.setHoloScale(this.holo.scale * Math.exp(-e.deltaY * 0.002));
         return;
       }
       if (e.ctrlKey) {
@@ -769,6 +791,7 @@ export class Engine {
 
     if (s.holo && this.holo) {
       this.holo.render(dt);
+      sfx.holoMotion(this.holo.spinSpeed);
       ctx.drawImage(this.holo.canvas, 0, 0, this.canvas.width, this.canvas.height);
     } else if (s.replaying) {
       const t = (now - this.replayStart) * 1.6;
@@ -956,6 +979,12 @@ const HOLD_ACTIONS: Record<string, { label: string; run: (e: Engine) => void }> 
     },
   },
 };
+
+/** glass-harp note pitched by the element's horizontal position */
+export function hoverSound(el: Element) {
+  const r = el.getBoundingClientRect();
+  sfx.hover((r.left + r.width / 2) / innerWidth);
+}
 
 function download(blob: Blob, name: string) {
   const a = document.createElement('a');

@@ -12,7 +12,13 @@ let bus: GainNode; // everything plays into this
 let master: GainNode; // user volume / mute
 let hum: { gain: GainNode; filter: BiquadFilterNode; a: OscillatorNode; b: OscillatorNode } | null = null;
 let swoosh: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+let gyro: { gain: GainNode; air: BiquadFilterNode; tone: OscillatorNode } | null = null;
+let pad: GainNode | null = null;
 let noiseBuf: AudioBuffer;
+const lastAt: Record<string, number> = {};
+
+/** C major pentatonic over two octaves, in semitones from C5 */
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
 
 const C5 = 523.25;
 /** semitones above C5 → Hz */
@@ -85,6 +91,56 @@ function build(c: BaseAudioContext) {
   src.start();
   swoosh = { gain: sg, filter: sf };
 
+  // hologram gyroscope: an airy resonant whistle + a soft sine, both rise with spin speed
+  const gg = c.createGain();
+  gg.gain.value = 0;
+  const air = c.createBiquadFilter();
+  air.type = 'bandpass';
+  air.frequency.value = 500;
+  air.Q.value = 4;
+  const gsrc = c.createBufferSource();
+  gsrc.buffer = noiseBuf;
+  gsrc.loop = true;
+  gsrc.connect(air).connect(gg);
+  const gt = c.createOscillator();
+  gt.frequency.value = 165;
+  const gtq = c.createGain();
+  gtq.gain.value = 0.5;
+  gt.connect(gtq).connect(gg);
+  gg.connect(bus);
+  gsrc.start();
+  gt.start();
+  gyro = { gain: gg, air, tone: gt };
+
+  // hologram projector: a barely-there open fifth (E–B) that slowly breathes
+  const pg = c.createGain();
+  pg.gain.value = 0;
+  const pf = c.createBiquadFilter();
+  pf.type = 'lowpass';
+  pf.frequency.value = 700;
+  const breath = c.createOscillator();
+  breath.frequency.value = 0.12;
+  const breathAmt = c.createGain();
+  breathAmt.gain.value = 0.35;
+  const padLevel = c.createGain();
+  padLevel.gain.value = 1;
+  breath.connect(breathAmt).connect(padLevel.gain);
+  for (const [f, type] of [
+    [164.8, 'sine'],
+    [247.0, 'sine'],
+    [329.6, 'triangle'],
+  ] as const) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.value = f;
+    o.detune.value = (Math.random() - 0.5) * 8;
+    o.connect(pf);
+    o.start();
+  }
+  breath.start();
+  pf.connect(padLevel).connect(pg).connect(bus);
+  pad = pg;
+
   applyVolume();
 }
 
@@ -117,6 +173,14 @@ export function applyVolume() {
 }
 
 const live = () => ctx !== null && get().sound && get().volume > 0;
+
+/** drop repeats closer than `ms` (fast sweeps across buttons, fast spins) */
+function throttle(key: string, ms: number): boolean {
+  const now = performance.now();
+  if (now - (lastAt[key] ?? -1e9) < ms) return false;
+  lastAt[key] = now;
+  return true;
+}
 
 interface ToneOpts {
   freq: number;
@@ -249,6 +313,43 @@ export const sfx = {
   record(on: boolean) {
     if (!live()) return;
     chord(on ? [0, 7] : [7, 0], 0.1, { decay: 0.25, gain: 0.06 });
+  },
+  /**
+   * Hovering a button: a tiny glass-harp note whose pitch follows the button's
+   * horizontal position, so sweeping across the dock plays a pentatonic scale.
+   */
+  hover(x01: number) {
+    if (!live() || !throttle('hover', 35)) return;
+    const i = Math.round(Math.min(Math.max(x01, 0), 1) * (PENTA.length - 1));
+    tone({ freq: note(PENTA[i]), decay: 0.09, attack: 0.004, gain: 0.05 });
+    tone({ freq: note(PENTA[i] + 12), decay: 0.05, attack: 0.003, gain: 0.012 });
+  },
+  /** hologram spin speed (rad/s): the gyroscope whooshes up and coasts down with the momentum */
+  holoMotion(w: number) {
+    if (!gyro || !ctx) return;
+    const t = ctx.currentTime;
+    const k = live() ? Math.min(w / 7, 1) : 0;
+    gyro.gain.gain.setTargetAtTime(k * 0.05, t, 0.08);
+    gyro.air.frequency.setTargetAtTime(420 + k * 1800, t, 0.1);
+    gyro.tone.frequency.setTargetAtTime(165 + k * 165, t, 0.12);
+  },
+  /** every 30° of hand-driven rotation: a soft tumbler click, walking up the scale */
+  detent(n: number) {
+    if (!live() || !throttle('detent', 45)) return;
+    const semi = PENTA[((n % 5) + 5) % 5] - 5;
+    tone({ freq: note(semi), type: 'triangle', decay: 0.045, attack: 0.002, gain: 0.05 });
+  },
+  /** each zoom step: bigger = lower note, smaller = higher (like a resonating body) */
+  scaleTick(scale: number) {
+    if (!live() || !throttle('scale', 40)) return;
+    const semi = Math.round(Math.min(Math.max(7 - 7 * Math.log2(scale), -12), 21));
+    const snapped = PENTA.reduce((a, b) => (Math.abs(b - semi) < Math.abs(a - semi) ? b : a), PENTA[0]);
+    tone({ freq: note(snapped), decay: 0.07, attack: 0.003, gain: 0.055 });
+  },
+  /** quiet projector pad while the hologram is open */
+  holoAmbient(on: boolean) {
+    if (!pad || !ctx) return;
+    pad.gain.setTargetAtTime(on && live() ? 0.0035 : 0, ctx.currentTime, on ? 0.6 : 0.25);
   },
   /** a hand appeared after a while: little ghostly hello */
   hello() {

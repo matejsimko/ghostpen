@@ -18,6 +18,9 @@ export class Holo {
   /** angular velocity around the screen's X and Y axes (rad/s), for momentum */
   private velX = 0;
   private velY = 0;
+  /** total hand/momentum-driven rotation, for the 30° detent clicks */
+  private travel = 0;
+  onDetent: ((n: number) => void) | null = null;
   private dragging = false;
   private lastDrag = 0;
   private idleSince = 0;
@@ -144,8 +147,19 @@ export class Holo {
     this.velX += (rx / dt - this.velX) * 0.5;
   }
 
+  /** Angular speed (rad/s) from hand drag or momentum, not the idle auto-spin. */
+  get spinSpeed() {
+    return Math.hypot(this.velX, this.velY);
+  }
+
   /** Rotate around the *screen* axes (world X/Y, camera looks down -Z): drag up always tips the top away from you. */
-  private spin(rx: number, ry: number) {
+  private spin(rx: number, ry: number, driven = true) {
+    if (driven) {
+      const before = Math.floor(this.travel / DETENT);
+      this.travel += Math.hypot(rx, ry);
+      const after = Math.floor(this.travel / DETENT);
+      if (after !== before) this.onDetent?.(after);
+    }
     if (rx) this.orient.premultiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, rx));
     if (ry) this.orient.premultiply(new THREE.Quaternion().setFromAxisAngle(Y_AXIS, ry));
     this.orient.normalize();
@@ -160,12 +174,18 @@ export class Holo {
 
   render(dt: number) {
     this.time += dt;
+    if (this.dragging && performance.now() - this.lastDrag > 60) {
+      // holding still mid-drag: let the measured speed settle to zero
+      const settle = Math.pow(0.001, dt);
+      this.velX *= settle;
+      this.velY *= settle;
+    }
     if (!this.dragging) {
       this.spin(this.velX * dt, this.velY * dt);
       const decay = Math.pow(0.08, dt);
       this.velY *= decay;
       this.velX *= decay;
-      if (!this.reducedMotion && performance.now() - this.idleSince > 1500) this.spin(0, 0.3 * dt);
+      if (!this.reducedMotion && performance.now() - this.idleSince > 1500) this.spin(0, 0.3 * dt, false);
     }
     this.art.quaternion.copy(this.orient);
     const bob = this.reducedMotion ? 0 : Math.sin(this.time * 1.4) * 0.06;
@@ -188,6 +208,7 @@ export class Holo {
   }
 }
 
+const DETENT = Math.PI / 6;
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 

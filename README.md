@@ -21,7 +21,7 @@ Mouse, trackpad and Apple Pencil / stylus (with pressure) work too. Press `?` in
 
 ## Sound
 
-Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
+Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Hovering buttons plays a glass-harp note pitched by position (sweep the dock = a pentatonic scale); spinning the hologram drives a gyroscope whoosh with a soft click every 30°; zoom steps tick lower as things grow; an almost-silent projector pad breathes while the hologram is open. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
 
 ## How the accuracy works
 

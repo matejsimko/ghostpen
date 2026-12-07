@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Engine } from '../engine/Engine';
+import { Engine, hoverSound } from '../engine/Engine';
 import { applyVolume, sfx, unlockAudio } from '../engine/sfx';
 import { PALETTE, get, set, setBrush, toggleEraser, useUI, type Brush, type Status, type Symmetry } from '../store';
 import { Ghost } from './Ghost';
@@ -68,11 +68,20 @@ export function Studio() {
       }
     };
     addEventListener('click', onClick, true);
+    // mouse hover gets the same glass-harp notes as hand hover
+    const onOver = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      const el = (e.target as Element | null)?.closest?.('[data-airtap]');
+      const from = (e.relatedTarget as Element | null)?.closest?.('[data-airtap]');
+      if (el && el !== from && !(el as HTMLButtonElement).disabled) hoverSound(el);
+    };
+    addEventListener('pointerover', onOver, true);
     const unsub = useUI.subscribe((s, p) => {
       if (s.sound !== p.sound || s.volume !== p.volume) applyVolume();
     });
     return () => {
       removeEventListener('click', onClick, true);
+      removeEventListener('pointerover', onOver, true);
       unsub();
     };
   }, []);
