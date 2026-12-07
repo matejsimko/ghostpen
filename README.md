@@ -19,6 +19,10 @@ Pen size is in screen pixels: zoom in and you draw finer detail, not giant blobs
 
 Mouse, trackpad and Apple Pencil / stylus (with pressure) work too. Press `?` in the app for all keyboard shortcuts.
 
+## Sound
+
+Soft procedural sci-fi effects, synthesized live with Web Audio (no sound files): a hum that swells with pen speed, a swoosh for the palm sponge, glassy ticks for buttons, a rising swell for Lift off. Sine/triangle tones on a pentatonic scale, soft attacks, low-pass, spacey reverb and a compressor, so it stays gentle. 🔊 toggles it, volume lives in ⚙️ Tune.
+
 ## How the accuracy works
 
 - **Grip on 3D world landmarks**: the widest gap between the gripping fingertips divided by palm size, so it does not drift with distance from the camera or hand rotation. The pen tip is always the thumb–index midpoint: the middle finger only switches the pen on, because it is often hidden behind the index and its position is guessed.

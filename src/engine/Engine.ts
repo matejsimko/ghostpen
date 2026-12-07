@@ -6,6 +6,7 @@ import { PinchDetector, extendedFingers, gripRatio, pinchRatio, sensitivityToThr
 import { Doc, drawStroke, replayAt, type Pt, type Stroke } from './strokes';
 import { createRecognizer, openCamera, runOnFrames, type TrackResult } from './tracker';
 import type { Holo } from './holo';
+import { sfx, unlockAudio } from './sfx';
 
 type XY = [number, number];
 
@@ -82,6 +83,10 @@ export class Engine {
   private pan: { x: number; y: number; view0: View } | null = null;
   private disposers: (() => void)[] = [];
   private disposed = false;
+  /** last pen position on screen + smoothed speed, driving the drawing hum */
+  private soundPos: XY | null = null;
+  private soundSpeed = 0;
+  private handGoneAt = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -295,6 +300,7 @@ export class Engine {
       this.penHand = null;
     }
     if (this.holoDrag) this.holoDrag = null;
+    sfx.grab(true);
     this.grab = {
       a: other,
       b: h,
@@ -310,6 +316,7 @@ export class Engine {
     h.pinchUpAt = performance.now();
     if (this.grab && (this.grab.a === h || this.grab.b === h)) {
       this.grab = null;
+      sfx.grab(false);
       this.layerDirty = true;
     }
   }
@@ -450,7 +457,11 @@ export class Engine {
     else if (this.stroke || this.holoDrag) status = 'drawing';
     else if (this.hands.length) status = 'hover';
     else status = 'no-hand';
-    if (get().status !== status) set({ status });
+    const prev = get().status;
+    if (prev === status) return;
+    if (status === 'no-hand') this.handGoneAt = performance.now();
+    else if (prev === 'no-hand' && performance.now() - this.handGoneAt > 1500) sfx.hello();
+    set({ status });
   }
 
   // ───────────────────────────── strokes ─────────────────────────────
@@ -472,6 +483,7 @@ export class Engine {
       ...override,
     };
     this.addPoint(p, t, pressure, ratio, true);
+    if (this.stroke.brush !== 'eraser') sfx.penDown();
   }
 
   private addPoint(p: XY, t: number, pressure: number, ratio?: number, force = false) {
@@ -488,6 +500,7 @@ export class Engine {
     const s = this.stroke;
     this.stroke = null;
     if (!s || !s.points.length) return;
+    if (s.brush !== 'eraser') sfx.penUp();
     if (engage !== undefined) s.points = trimReleaseTail(s.points, engage);
     this.doc.add(s);
     this.afterDocChange();
@@ -500,11 +513,15 @@ export class Engine {
   }
 
   undo() {
-    if (this.doc.undo()) this.afterDocChange();
+    if (!this.doc.undo()) return;
+    this.afterDocChange();
+    sfx.undo();
   }
 
   redo() {
-    if (this.doc.redo()) this.afterDocChange();
+    if (!this.doc.redo()) return;
+    this.afterDocChange();
+    sfx.redo();
   }
 
   clear() {
@@ -512,10 +529,12 @@ export class Engine {
     this.doc.clear();
     this.afterDocChange();
     toast('🧹 Wiped. Undo brings it back');
+    sfx.wipe();
   }
 
   /** Fly back to the home view (1×, no pan) on a critically damped spring. */
   resetView() {
+    sfx.home();
     if (reducedMotion()) {
       this.setView({ x: 0, y: 0, scale: 1 });
       return;
@@ -591,6 +610,7 @@ export class Engine {
     x.fillText('👻 ghostpen', c.width - 16 * this.dpr, c.height - 16 * this.dpr);
     c.toBlob((b) => b && download(b, `ghostpen-${stamp()}.png`));
     toast('📸 Saved');
+    sfx.save();
   }
 
   toggleRecording() {
@@ -610,6 +630,7 @@ export class Engine {
     rec.onstop = () => {
       this.recorder = null;
       set({ recording: false });
+      sfx.record(false);
       const type = rec.mimeType || 'video/webm';
       download(new Blob(chunks, { type }), `ghostpen-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
       toast('🎬 Video saved');
@@ -617,6 +638,7 @@ export class Engine {
     rec.start(250);
     this.recorder = rec;
     set({ recording: true });
+    sfx.record(true);
   }
 
   async setHolo(on: boolean) {
@@ -628,6 +650,7 @@ export class Engine {
     }
     if (on) this.holo!.setStrokes(this.doc.strokes);
     if (this.stroke) this.commitStroke();
+    if (on !== get().holo) sfx.liftOff(on);
     set({ holo: on, replaying: false });
     this.layerDirty = true;
   }
@@ -638,6 +661,7 @@ export class Engine {
     const c = this.canvas;
     const pos = (e: PointerEvent | WheelEvent): XY => [e.clientX, e.clientY];
     const down = (e: PointerEvent) => {
+      unlockAudio();
       if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
         this.pan = { x: e.clientX, y: e.clientY, view0: { ...this.view } };
       } else if (e.button === 0 && get().holo) {
@@ -724,6 +748,7 @@ export class Engine {
     this.lastFrame = now;
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
     this.stepViewAnim(dt);
+    this.updateSound(dt);
 
     const s = get();
     const ctx = this.ctx;
@@ -760,6 +785,27 @@ export class Engine {
     this.drawHands(now);
     if (s.debug) this.drawDebug();
   };
+
+  /** Pen speed → drawing hum / eraser swoosh. Smoothed: hand tracking updates slower than the screen. */
+  private updateSound(dt: number) {
+    const s = this.stroke;
+    if (!s) {
+      if (this.soundPos) {
+        this.soundPos = null;
+        this.soundSpeed = 0;
+        sfx.drawSpeed(0);
+        sfx.eraseSpeed(0);
+      }
+      return;
+    }
+    const p = s.points[s.points.length - 1];
+    const sp: XY = [p.x * this.view.scale + this.view.x, p.y * this.view.scale + this.view.y];
+    const raw = this.soundPos && dt > 0 ? Math.hypot(sp[0] - this.soundPos[0], sp[1] - this.soundPos[1]) / dt : 0;
+    this.soundPos = sp;
+    this.soundSpeed += (raw - this.soundSpeed) * 0.25;
+    if (s.brush === 'eraser') sfx.eraseSpeed(this.soundSpeed);
+    else sfx.drawSpeed(this.soundSpeed);
+  }
 
   /** Composite (layer or given strokes) + live stroke through the scratch canvas, so a live eraser only erases ink. */
   private drawStrokesOn(strokes: Stroke[] | null, liveStroke: Stroke | null) {
@@ -902,7 +948,13 @@ export class Engine {
 
 const HOLD_ACTIONS: Record<string, { label: string; run: (e: Engine) => void }> = {
   Victory: { label: '✌️ Home', run: (e) => e.resetView() },
-  ILoveYou: { label: '🤟 Rainbow', run: () => set({ rainbow: !get().rainbow }) },
+  ILoveYou: {
+    label: '🤟 Rainbow',
+    run: () => {
+      set({ rainbow: !get().rainbow });
+      sfx.rainbow();
+    },
+  },
 };
 
 function download(blob: Blob, name: string) {

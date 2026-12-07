@@ -1,3 +1,4 @@
+import { unlockAudio } from '../engine/sfx';
 import { set } from '../store';
 import { Ghost } from './Ghost';
 
@@ -11,7 +12,10 @@ const MOVES = [
 ];
 
 export function Landing() {
-  const go = (useCamera: boolean) => set({ screen: 'studio', useCamera, status: useCamera ? 'loading' : 'mouse' });
+  const go = (useCamera: boolean) => {
+    unlockAudio(); // the click is the user gesture browsers require before any sound
+    set({ screen: 'studio', useCamera, status: useCamera ? 'loading' : 'mouse' });
+  };
 
   return (
     <main className="landing">

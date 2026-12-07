@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Engine } from '../engine/Engine';
+import { applyVolume, sfx, unlockAudio } from '../engine/sfx';
 import { PALETTE, get, set, setBrush, toggleEraser, useUI, type Brush, type Status, type Symmetry } from '../store';
 import { Ghost } from './Ghost';
 
@@ -58,6 +59,24 @@ export function Studio() {
 
   useKeyboard();
 
+  // one soft tick for every button, whether clicked with a mouse or pinched in the air
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-airtap], .panel button')) {
+        unlockAudio();
+        sfx.tap();
+      }
+    };
+    addEventListener('click', onClick, true);
+    const unsub = useUI.subscribe((s, p) => {
+      if (s.sound !== p.sound || s.volume !== p.volume) applyVolume();
+    });
+    return () => {
+      removeEventListener('click', onClick, true);
+      unsub();
+    };
+  }, []);
+
   const cycleSymmetry = () => set({ symmetry: SYMMETRY[(SYMMETRY.indexOf(get().symmetry) + 1) % SYMMETRY.length] });
 
   return (
@@ -85,6 +104,10 @@ export function Studio() {
         <Btn title="Record video (V)" active={ui.recording} className={ui.recording ? 'rec' : ''} onClick={() => engine?.toggleRecording()}>
           {ui.recording ? '⏹' : '🎬'}
           <small>{ui.recording ? 'Stop' : 'Rec'}</small>
+        </Btn>
+        <Btn title={ui.sound ? 'Sound on' : 'Sound off'} active={ui.sound} onClick={() => set({ sound: !ui.sound })}>
+          {ui.sound ? '🔊' : '🔇'}
+          <small>{ui.sound ? 'Sound' : 'Muted'}</small>
         </Btn>
         <Btn title="Save PNG (S)" onClick={() => engine?.savePNG()}>
           📸<small>Save</small>
@@ -244,6 +267,7 @@ function SettingsPanel() {
       </div>
       <Range label="Grip sensitivity" hint="tight ↔ loose" value={ui.sensitivity} onChange={(v) => set({ sensitivity: v })} />
       <Range label="Camera" hint="hidden ↔ visible" value={ui.cameraOpacity} onChange={(v) => set({ cameraOpacity: v })} />
+      <Range label="Sound volume" hint="quiet ↔ louder" value={ui.volume} onChange={(v) => set({ volume: v, sound: v > 0 })} />
       {ui.cameras.length > 1 && (
         <label className="field">
           <span>Camera device</span>

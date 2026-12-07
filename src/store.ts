@@ -27,6 +27,8 @@ export interface UIState {
   /** fingers that must touch to draw: 3 = thumb + index + middle, like holding a pen */
   grip: Grip;
   showSkeleton: boolean;
+  sound: boolean;
+  volume: number;
   debug: boolean;
   cameras: MediaDeviceInfo[];
   cameraId: string | null;
@@ -61,6 +63,8 @@ export const useUI = create<UIState>(() => ({
   sensitivity: 0.5,
   grip: 3,
   showSkeleton: true,
+  sound: true,
+  volume: 0.6,
   debug: false,
   cameras: [],
   cameraId: null,
