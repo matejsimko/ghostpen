@@ -2,7 +2,7 @@ import { GestureRecognizer } from '@mediapipe/tasks-vision';
 import { get, set, toast, type Status } from '../store';
 import { coverRect, grabView, landmarkToScreen, screenToWorld, type View } from './geometry';
 import { OneEuro2D, smoothnessToCutoff } from './oneEuro';
-import { PinchDetector, extendedFingers, gripRatio, gripTips, sensitivityToThresholds, trimReleaseTail, type PinchThresholds, type Vec3 } from './pinch';
+import { PinchDetector, extendedFingers, gripRatio, pinchRatio, sensitivityToThresholds, trimReleaseTail, type PinchThresholds, type Vec3 } from './pinch';
 import { Doc, drawStroke, replayAt, type Pt, type Stroke } from './strokes';
 import { createRecognizer, openCamera, runOnFrames, type TrackResult } from './tracker';
 import type { Holo } from './holo';
@@ -11,16 +11,22 @@ type XY = [number, number];
 
 interface Hand {
   filter: OneEuro2D;
+  /** thumb + index pinch: clicks UI buttons, and with both hands zooms/pans */
   pinch: PinchDetector;
-  /** filtered pinch point (midpoint of thumb + index tips), screen px */
+  /** pen grip (tripod by default): draws */
+  pen: PinchDetector;
+  /** filtered pen tip = midpoint of thumb + index tips (the two the camera sees best), screen px */
   pos: XY;
   /** all 21 landmarks in screen px (unfiltered, for the skeleton) */
   pts: XY[];
+  /** pen grip ratio */
   ratio: number;
+  /** thumb–index pinch ratio */
+  pinchR: number;
   lastSeen: number;
   gesture: { name: string; score: number } | null;
   hold: { name: string; since: number; fired: boolean } | null;
-  /** this pinch was used for a UI tap or a grab: don't draw with it */
+  /** this pinch/grip was used for a UI tap or a grab: don't draw until the fingers open */
   consumed: boolean;
   pulseAt: number;
   hoverEl: HTMLElement | null;
@@ -174,40 +180,45 @@ export class Engine {
     const s = get();
     const cutoff = smoothnessToCutoff(s.smoothness);
     const th = sensitivityToThresholds(s.sensitivity, s.grip);
-    const tips = gripTips(s.grip);
+    const thPinch = sensitivityToThresholds(s.sensitivity, 2);
 
     const seen = new Set<Hand>();
     r.landmarks.forEach((lm, i) => {
+      const world = r.worldLandmarks[i];
       const pts = lm.map((p) => landmarkToScreen(p.x, p.y, rect, true));
       const h = this.matchHand(pts[0], seen);
       seen.add(h);
       h.pts = pts;
       h.lastSeen = now;
       h.filter.setParams(cutoff, 0.012);
-      h.pinch.th = th;
-      // pen point = centroid of the gripping fingertips (averaging 3 tips also cancels some noise)
-      let mx = 0;
-      let my = 0;
-      for (const t of tips) {
-        mx += pts[t][0] / tips.length;
-        my += pts[t][1] / tips.length;
-      }
-      h.pos = h.filter.filter(mx, my, now / 1000);
-      h.ratio = gripRatio(r.worldLandmarks[i], s.grip);
+      h.pen.th = th;
+      h.pinch.th = thPinch;
+      // The middle finger only switches the pen on; it's often hidden behind the
+      // index, so its (guessed) position must not steer the tip.
+      h.pos = h.filter.filter((pts[4][0] + pts[8][0]) / 2, (pts[4][1] + pts[8][1]) / 2, now / 1000);
+      h.ratio = gripRatio(world, s.grip);
+      h.pinchR = pinchRatio(world);
       const g = r.gestures[i]?.[0];
       h.gesture = g ? { name: g.categoryName, score: g.score } : null;
 
-      const ev = h.pinch.update(h.ratio);
-      if (ev === 'down') this.pinchDown(h, now);
-      else if (ev === 'up') this.pinchUp(h);
-      else if (h.pinch.pinched) this.pinchMove(h, now);
-      if (!h.pinch.pinched) this.updateHold(h, now);
-      this.updatePalm(h, now, cutoff, r.worldLandmarks[i], th);
+      const pe = h.pinch.update(h.pinchR);
+      const ge = h.pen.update(h.ratio);
+      if (pe === 'down') this.pinchDown(h, now);
+      if (ge === 'down') this.penDown(h, now);
+      else if (h.pen.pinched) this.penMove(h, now);
+      if (ge === 'up') this.penUp(h);
+      if (pe === 'up') this.pinchUp(h);
+      if (!h.pen.pinched && !h.pinch.pinched) {
+        h.consumed = false;
+        this.updateHold(h, now);
+      }
+      this.updatePalm(h, now, cutoff, world, th);
     });
 
     // hands that vanished: release after a short grace period (tracking blips)
     this.hands = this.hands.filter((h) => {
       if (seen.has(h) || now - h.lastSeen < 150) return true;
+      if (h.pen.pinched) this.penUp(h);
       if (h.pinch.pinched) this.pinchUp(h);
       if (h.palm.erasing) this.endPalm(h);
       this.setHover(h, null);
@@ -235,9 +246,11 @@ export class Engine {
     const h: Hand = {
       filter: new OneEuro2D(),
       pinch: new PinchDetector(),
+      pen: new PinchDetector(),
       pos: wrist,
       pts: [wrist],
       ratio: 1,
+      pinchR: 1,
       lastSeen: 0,
       gesture: null,
       hold: null,
@@ -256,40 +269,59 @@ export class Engine {
     return (el?.closest('[data-airtap]') as HTMLElement | null) ?? null;
   }
 
+  /** Over a button: press it, and keep this hand from drawing until it opens. */
+  private tryTap(h: Hand): boolean {
+    const target = this.airTarget(h.pos);
+    if (!target) return false;
+    h.consumed = true;
+    target.click();
+    target.classList.add('air-press');
+    setTimeout(() => target.classList.remove('air-press'), 180);
+    return true;
+  }
+
+  /** Thumb + index: click a button, or (with the other hand pinching too) start zoom/pan. Never draws. */
   private pinchDown(h: Hand, now: number) {
     h.pulseAt = now;
-    h.consumed = false;
-    const target = this.airTarget(h.pos);
-    if (target) {
-      h.consumed = true;
-      target.click();
-      target.classList.add('air-press');
-      setTimeout(() => target.classList.remove('air-press'), 180);
-      return;
+    if (this.tryTap(h)) return;
+    if (this.eraseHand) return;
+    const other = this.hands.find((o) => o !== h && o.pinch.pinched && !o.consumed);
+    if (!other) return;
+    // second hand joined: it's a grab, not a stroke
+    if (this.stroke && (this.penHand === other || this.penHand === h)) {
+      const age = now - this.stroke.points[0].t;
+      if (age < 300) this.stroke = null;
+      else this.commitStroke();
+      this.penHand = null;
     }
+    if (this.holoDrag) this.holoDrag = null;
+    this.grab = {
+      a: other,
+      b: h,
+      a0: [...other.pos],
+      b0: [...h.pos],
+      view0: { ...this.view },
+      holoScale0: this.holo?.scale ?? 1,
+    };
+    other.consumed = h.consumed = true;
+  }
+
+  private pinchUp(h: Hand) {
+    h.pinchUpAt = performance.now();
+    if (this.grab && (this.grab.a === h || this.grab.b === h)) {
+      this.grab = null;
+      this.layerDirty = true;
+    }
+  }
+
+  /** Pen grip closed: draw (or spin the hologram). */
+  private penDown(h: Hand, now: number) {
+    if (h.consumed) return;
+    h.pulseAt = now;
+    // grip can close before the thumb–index pinch registers: still allow pressing a button
+    if (!h.pinch.pinched && this.tryTap(h)) return;
     if (this.eraseHand) {
       h.consumed = true;
-      return;
-    }
-    const other = this.hands.find((o) => o !== h && o.pinch.pinched && !o.consumed);
-    if (other) {
-      // second hand joined: it's a grab, not a stroke
-      if (this.penHand === other && this.stroke) {
-        const age = now - this.stroke.points[0].t;
-        if (age < 300) this.stroke = null;
-        else this.commitStroke();
-        this.penHand = null;
-      }
-      if (this.holoDrag) this.holoDrag = null;
-      this.grab = {
-        a: other,
-        b: h,
-        a0: [...other.pos],
-        b0: [...h.pos],
-        view0: { ...this.view },
-        holoScale0: this.holo?.scale ?? 1,
-      };
-      other.consumed = h.consumed = true;
       return;
     }
     if (get().holo) {
@@ -302,7 +334,7 @@ export class Engine {
     this.beginStroke(h.pos, now, 0.5, false, h.ratio);
   }
 
-  private pinchMove(h: Hand, now: number) {
+  private penMove(h: Hand, now: number) {
     if (this.penHand === h && this.stroke) this.addPoint(h.pos, now, 0.5, h.ratio);
     else if (this.holoDrag?.hand === h) {
       this.holo?.drag(h.pos[0] - this.holoDrag.last[0], h.pos[1] - this.holoDrag.last[1]);
@@ -310,12 +342,8 @@ export class Engine {
     }
   }
 
-  private pinchUp(h: Hand) {
+  private penUp(h: Hand) {
     h.pinchUpAt = performance.now();
-    if (this.grab && (this.grab.a === h || this.grab.b === h)) {
-      this.grab = null;
-      this.layerDirty = true;
-    }
     if (this.penHand === h) {
       this.commitStroke(sensitivityToThresholds(get().sensitivity, get().grip).engage);
       this.penHand = null;
@@ -324,7 +352,6 @@ export class Engine {
       this.holoDrag = null;
       this.holo?.release();
     }
-    h.consumed = false;
   }
 
   private updateGrab() {
@@ -349,7 +376,7 @@ export class Engine {
     const p = h.palm;
     p.fingers = extendedFingers(world);
     const label = h.gesture?.name === 'Open_Palm' && h.gesture.score > 0.5;
-    const open = !h.pinch.pinched && h.ratio > th.release && (p.fingers === 4 || (p.fingers === 3 && label));
+    const open = !h.pinch.pinched && !h.pen.pinched && h.ratio > th.release && (p.fingers === 4 || (p.fingers === 3 && label));
     if (open) {
       p.closedAt = 0;
       p.openAt ||= now;
@@ -413,7 +440,7 @@ export class Engine {
   }
 
   private updateHover() {
-    for (const h of this.hands) this.setHover(h, h.pinch.pinched ? null : this.airTarget(h.pos));
+    for (const h of this.hands) this.setHover(h, h.pinch.pinched || h.pen.pinched ? null : this.airTarget(h.pos));
   }
 
   private syncStatus() {
@@ -798,7 +825,7 @@ export class Engine {
       const ink = s.brush === 'eraser' ? '#ffffff' : s.rainbow ? '#ff6bcb' : s.color;
       const size = s.brush === 'eraser' ? s.size * 3 : s.size;
       const r = Math.max(size / 2, 3);
-      const drawing = h.pinch.pinched && !h.consumed;
+      const drawing = h.pen.pinched && !h.consumed;
 
       if (drawing) {
         ctx.fillStyle = ink;
@@ -862,7 +889,7 @@ export class Engine {
     const lines = [
       `render ${this.fps.toFixed(0)} fps`,
       `detect ${this.detectMs.toFixed(1)} ms`,
-      ...this.hands.map((h, i) => `hand ${i}: grip ${h.ratio.toFixed(2)} ${h.pinch.pinched ? '●' : '○'} fingers ${h.palm.fingers} ${h.gesture?.name ?? ''}`),
+      ...this.hands.map((h, i) => `hand ${i}: grip ${h.ratio.toFixed(2)} ${h.pen.pinched ? '●' : '○'} pinch ${h.pinchR.toFixed(2)} ${h.pinch.pinched ? '●' : '○'} fingers ${h.palm.fingers} ${h.gesture?.name ?? ''}`),
       `zoom ${this.view.scale.toFixed(2)}×  strokes ${this.doc.strokes.length}`,
     ];
     ctx.font = '12px ui-monospace, monospace';

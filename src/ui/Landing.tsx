@@ -3,7 +3,7 @@ import { Ghost } from './Ghost';
 
 const MOVES = [
   { emoji: '✍️', title: 'Hold an invisible pen', text: 'Bring thumb, index and middle fingertips together and write. Open them to lift the pen.' },
-  { emoji: '🙌', title: 'Two hands to zoom', text: 'Pen grip with both hands and pull apart, like stretching taffy.' },
+  { emoji: '🙌', title: 'Two hands to zoom', text: 'Pinch with both hands and pull apart, like stretching taffy.' },
   { emoji: '🖐️', title: 'Open palm = sponge', text: 'Show your whole palm and wipe, like a whiteboard.' },
   { emoji: '✌️', title: 'Peace = fly home', text: 'Hold ✌️ to zoom back to where you started.' },
   { emoji: '🤟', title: 'Rock on = rainbow', text: 'Because why not.' },

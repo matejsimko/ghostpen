@@ -201,9 +201,10 @@ function Toast() {
 
 function HelpPanel() {
   const rows: [string, string][] = [
-    ['✍️ Pen grip', 'Thumb + index + middle fingertips together, like holding a pen. Draws; over a button it presses it'],
+    ['✍️ Pen grip', 'Thumb + index + middle fingertips together, like holding a pen: draws'],
+    ['🤏 Pinch over a button', 'Thumb + index: presses it'],
     ['🖐️ Open palm', 'Sponge eraser: wipe like a whiteboard'],
-    ['🙌 Pen grip with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
+    ['🙌 Pinch with both hands', 'Zoom and pan. Pen size stays the same on screen, so zoom in for detail'],
     ['✌️ Hold peace sign', 'Fly back to 1× zoom'],
     ['🤟 Hold rock on', 'Rainbow ink'],
     ['Mouse / pen', 'Draw. Space+drag or middle-drag pans, ⌘/ctrl+scroll zooms'],
